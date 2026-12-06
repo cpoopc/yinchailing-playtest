@@ -3,7 +3,7 @@
 export const FACTIONS = {
   yinsi: { id: 'yinsi', name: '阴司', color: '#70b5ff', iconImg: './assets/skills/faction_yinsi.png', desc2: '攻击附【勾魂】，满5层斩杀小怪/Boss 6%真伤', desc3: '满3层触发，触发时回复灵脉1%生命' },
   minghuo: { id: 'minghuo', name: '冥火', color: '#ff7b47', iconImg: './assets/skills/faction_minghuo.png', desc2: '灼烧目标死亡尸爆15%最大生命', desc3: '尸爆范围扩至2.2格，必暴击并传染灼烧' },
-  xiangxi: { id: 'xiangxi', name: '湘西', color: '#4de2a8', iconImg: './assets/skills/faction_xiangxi.png', desc2: '湘西减伤15%，受击15%概率定身1s', desc3: '定身概率30%，召唤物继承35%属性' },
+  xiangxi: { id: 'xiangxi', name: '湘西', color: '#4de2a8', iconImg: './assets/skills/faction_xiangxi.png', desc2: '湘西灵将阻挡时有15%概率定身1s', desc3: '定身概率30%，召唤物继承35%属性' },
   daomen: { id: 'daomen', name: '道门', color: '#f0c85a', iconImg: './assets/skills/faction_daomen.png', desc2: '回怒+15%，普攻12%概率落雷(80%)', desc3: '落雷25%并弹射2目标，暴伤+35%' },
 };
 
@@ -11,8 +11,8 @@ export const HERO_CONFIGS = {
   U01: {
     id: 'U01', name: '傩面武士', short: '傩面', rarity: 'R', faction: 'xiangxi', role: 'tank', row: 'front',
     hp: 1600, atk: 45, def: 45, aspd: 0.8, range: 1.3, block: 4, color: '#3cb371',
-    ultName: '请神上身', desc: '前排反伤坦：大招获30%生命护盾并嘲讽反伤',
-    evoA: { id: 'U01_A', name: '荆棘傩舞', desc: '反伤伤害翻倍，护盾破裂时范围眩晕1.5s' },
+    ultName: '请神上身', desc: '前排拦截：大招展开傩阵，扩大阻挡范围并反击受阻敌人',
+    evoA: { id: 'U01_A', name: '荆棘傩舞', desc: '傩阵期间，阻挡反击伤害翻倍' },
     evoB: { id: 'U01_B', name: '不灭金身', desc: '大招护盾升至50%最大生命，期间每秒回血4%' },
   },
   U02: {
@@ -20,7 +20,7 @@ export const HERO_CONFIGS = {
     hp: 1900, atk: 38, def: 60, aspd: 0.7, range: 1.3, block: 5, color: '#d4a94e',
     ultName: '泰山压顶', desc: '前排重装坦：大招砸石击退并为同排套盾',
     evoA: { id: 'U02_A', name: '移山填海', desc: '大招击退距离翻倍，额外造成120%碰撞伤害' },
-    evoB: { id: 'U02_B', name: '聚灵石碑', desc: '每次大招回复镇魂灵脉3%生命，复活冷却减半' },
+    evoB: { id: 'U02_B', name: '聚灵石碑', desc: '每次大招回复镇魂灵脉3%生命' },
   },
   U03: {
     id: 'U03', name: '孟婆', short: '孟婆', rarity: 'SR', faction: 'minghuo', role: 'mage', row: 'back',
@@ -41,7 +41,7 @@ export const HERO_CONFIGS = {
     hp: 750, atk: 62, def: 16, aspd: 0.85, range: 4.6, block: 2, color: '#78e0b8',
     ultName: '纸人抬轿', desc: '后排召唤自爆：召唤自爆纸人恐惧清场',
     evoA: { id: 'U05_A', name: '阴兵过境', desc: '大招纸人+2，爆炸后留下持续3s阴火' },
-    evoB: { id: 'U05_B', name: '替身草人', desc: '场上每有纸人，湘西灵将获8%减伤与10%攻速' },
+    evoB: { id: 'U05_B', name: '替身草人', desc: '场上每有纸人，湘西灵将攻速 +10%（最多计5个）' },
   },
   U06: {
     id: 'U06', name: '判官', short: '判官', rarity: 'SSR', faction: 'yinsi', role: 'marksman', row: 'back',
@@ -104,7 +104,7 @@ export const TOWER_CONFIGS = {
 };
 
 export const TALISMAN_CONFIGS = {
-  S01: { id: 'S01', name: '太上定身符', short: '定身符', iconImg: './assets/skills/talisman_S01.png', desc: '全屏非Boss定身3.5s，Boss减速60%', cd: 20, count: 2 },
+  S01: { id: 'S01', name: '太上定身符', short: '定身符', iconImg: './assets/skills/talisman_S01.png', desc: '打断灵脉蓄力，全屏非Boss定身3.5s，Boss减速60%', cd: 20, count: 2 },
   S02: { id: 'S02', name: '九霄五雷符', short: '五雷符', iconImg: './assets/skills/talisman_S02.png', desc: '全屏降雷造成280真实伤害并麻痹1s', cd: 20, count: 2 },
   S03: { id: 'S03', name: '长生回春符', short: '回春符', iconImg: './assets/skills/talisman_S03.png', desc: '灵脉回血20%，全体英雄回血50%并+30怒气', cd: 20, count: 2 },
   S04: { id: 'S04', name: '招财聚魂符', short: '聚魂符', iconImg: './assets/skills/talisman_S04.png', desc: '立刻获60魂火，10s内全队攻速+40%且经验+50%', cd: 20, count: 2 },
@@ -145,8 +145,8 @@ export const BUFF_CARDS = [
   { id: 'B08', name: '镇宅石狮', rarity: 'white', maxStack: 4, desc: '前排生命值 +20%，防御 +15' },
   { id: 'B09', name: '续命长明灯', rarity: 'blue', maxStack: 2, desc: '立刻回复灵脉 20% 生命，每波结束额外回 5%' },
   { id: 'B10', name: '金光护体咒', rarity: 'blue', maxStack: 2, desc: '每波开始全体获 18% 最大生命护盾（12s）' },
-  { id: 'B11', name: '招魂铃响', rarity: 'blue', maxStack: 2, desc: '阵亡招魂时间缩短 35%，复活血量升至 85%' },
-  { id: 'B12', name: '荆棘符甲', rarity: 'purple', maxStack: 1, desc: '前排受击反弹 35% 伤害并降敌攻速 25%' },
+  { id: 'B11', name: '招魂铃响', rarity: 'blue', maxStack: 2, desc: '前排限时阻挡时长 +25%，全队攻速 +8%' },
+  { id: 'B12', name: '荆棘符甲', rarity: 'purple', maxStack: 1, desc: '前排阻挡时反击，造成敌人攻击力 35% 的伤害，并使其攻速降低 25%（3s）' },
   { id: 'B13', name: '替死纸人', rarity: 'gold', maxStack: 1, desc: '灵脉首次致命伤免疫，清屏小怪并回血 30%' },
   { id: 'B14', name: '聚阴香火', rarity: 'white', maxStack: 3, desc: '引魂条经验获取 +20%' },
   { id: 'B15', name: '请神上香', rarity: 'blue', maxStack: 3, desc: '全体灵将回怒效率 +25%' },
@@ -173,7 +173,6 @@ export const TABOO_CARDS = [
   { id: 'T04', name: '燃魂续灯', pro: '全体攻速 +50%，回怒 +40%', con: '前排每秒流失 2.5% 最大生命（最低留1血）' },
   { id: 'T05', name: '阴兵借道', pro: '任意大招触发全屏阴雷（180%均攻）', con: '全体灵将无法暴击' },
   { id: 'T06', name: '请神入魔', pro: '攻击最高的主C攻击 +80% 并吸血 15%', con: '其余灵将攻击力 -30%' },
-  { id: 'T07', name: '纸人替命', pro: '灵将阵亡复活时间缩短 70%', con: '每次灵将阵亡扣除灵脉 4% 最大生命' },
   { id: 'T08', name: '乱葬荒冢', pro: '所有控制效果持续时间翻倍', con: '镇魂灵脉最大生命减半' },
 ];
 

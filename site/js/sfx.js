@@ -61,6 +61,42 @@ const CRIT_NOISE = [2400, 0.052, 0.32];
 const IMPACT_NOISE = [790, 0.095, 0.26];
 const THUNDER_NOISE = [1050, 0.19, 0.31];
 
+const CUES = {
+  confirm: { tones: [['triangle', 465, 230, 0.095, 0.23], ['sine', 1187, 1130, 0.20, 0.14]], noise: [950, 0.043, 0.12] },
+  summon: { tones: [
+    ['triangle', 465, 230, 0.10, 0.24, 0.10], ['sine', 587, 587, 0.21, 0.10, 0.22],
+    ['sine', 698, 698, 0.25, 0.11, 0.33], ['sine', 880, 880, 0.34, 0.13, 0.43],
+  ], noise: [2700, 0.12, 0.15] },
+  build: { tones: [['triangle', 390, 180, 0.085, 0.22]], noise: [1030, 0.063, 0.23] },
+  upgrade: { tones: [
+    ['triangle', 390, 180, 0.085, 0.20], ['sine', 1320, 1320, 0.21, 0.14, 0.063],
+    ['sine', 1960, 1950, 0.27, 0.06, 0.10],
+  ], noise: [1030, 0.053, 0.15] },
+  intel: { tones: [['sine', 1175, 1047, 0.12, 0.10]], noise: [2950, 0.10, 0.055] },
+  censer: { tones: [['sine', 1780, 840, 0.15, 0.07]], noise: [1720, 0.19, 0.12] },
+  lantern: { tones: [['sine', 1047, 1053, 0.29, 0.11], ['sine', 1568, 1568, 0.33, 0.06, 0.035]] },
+  bell: { tones: [['sine', 356, 345, 0.49, 0.19], ['sine', 861, 856, 0.30, 0.11], ['triangle', 561, 550, 0.085, 0.08]] },
+  block: { tones: [['triangle', 575, 345, 0.083, 0.20], ['sine', 1560, 1210, 0.10, 0.12]], noise: [2250, 0.04, 0.13] },
+  dodge: { tones: [['sine', 1020, 430, 0.12, 0.09]], noise: [2250, 0.14, 0.23] },
+  shield: { tones: [['sine', 460, 190, 0.14, 0.17], ['sine', 870, 560, 0.075, 0.08, 0.045]], noise: [600, 0.10, 0.12] },
+  shieldBreak: { tones: [
+    ['triangle', 1760, 820, 0.075, 0.16], ['sine', 1100, 1430, 0.20, 0.11, 0.04],
+  ], noise: [3050, 0.16, 0.27] },
+  fog: { tones: [['sine', 230, 270, 0.54, 0.14], ['sine', 435, 390, 0.55, 0.09, 0.06]], noise: [720, 0.22, 0.11] },
+  flank: { tones: [
+    ['triangle', 982, 570, 0.09, 0.24], ['triangle', 1210, 700, 0.13, 0.27, 0.15],
+  ], noise: [2100, 0.08, 0.16] },
+  danger: { tones: [
+    ['sine', 205, 82, 0.26, 0.30], ['sine', 186, 77, 0.30, 0.25, 0.25],
+  ], noise: [490, 0.08, 0.13] },
+  boss: { tones: [
+    ['sine', 130, 89, 0.73, 0.29], ['sine', 340, 312, 0.59, 0.21], ['triangle', 619, 445, 0.24, 0.13],
+  ], noise: [650, 0.22, 0.20] },
+  bossPhase: { tones: [
+    ['triangle', 240, 97, 0.20, 0.26], ['triangle', 282, 102, 0.23, 0.29, 0.16],
+  ], noise: [780, 0.17, 0.20] },
+};
+
 class FolkSfx {
   constructor() {
     this.ctx = null;
@@ -169,7 +205,7 @@ class FolkSfx {
 
   // 低频触感与短促击打声，共用普攻/暴击节流。
   hit(isCrit = false) {
-    this.playCombat('hit', isCrit ? CRIT : HIT, isCrit ? CRIT_NOISE : HIT_NOISE);
+    this.playCombat('hit', isCrit ? CRIT : HIT, isCrit ? CRIT_NOISE : HIT_NOISE, 0.1);
   }
 
   kill() {
@@ -197,11 +233,16 @@ class FolkSfx {
     this.playCombat('ult', tones);
   }
 
-  playCombat(cue, tones, noise) {
+  cue(name) {
+    const cue = CUES[name];
+    if (cue) this.playCombat(name, cue.tones, cue.noise, 0.23);
+  }
+
+  playCombat(cue, tones, noise, interval = COMBAT_INTERVAL) {
     const ctx = this.ensureCtx();
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
-    if (now < (this.lastCombatTime.get(cue) ?? -Infinity) + COMBAT_INTERVAL) return;
+    if (now < (this.lastCombatTime.get(cue) ?? -Infinity) + interval) return;
     this.lastCombatTime.set(cue, now);
 
     // 同一击的各音层共用微小音高变化，保留相对音程。

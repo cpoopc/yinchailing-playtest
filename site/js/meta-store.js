@@ -1,4 +1,5 @@
 import { HERO_CONFIGS, TALISMAN_CONFIGS, TOWER_CONFIGS } from './config.js';
+import { CHAPTER_MAP, MONSTER_BESTIARY } from './chapters.js';
 
 const STORAGE_KEY = 'yinchailing_meta_v1';
 const STARTER_HEROES = ['U01', 'U03', 'U05', 'U08'];
@@ -34,6 +35,49 @@ const TOWER_MILESTONES = [
   { id: 'ch2-wave5', chapterId: 'ch2', wave: 5, jade: 900, incense: 4 },
   { id: 'ch2-clear', chapterId: 'ch2', jade: 1500, incense: 5 },
 ];
+
+export const TALENT_CONFIGS = [
+  {
+    id: 'soulfireGain', name: '聚魂引火', maxLevel: 5,
+    desc: '局内击杀额外掉落魂火 +10% / 级',
+    effectText: lv => `魂火掉落 +${lv * 10}%`,
+    cost: lv => ({ gold: 500 * (lv + 1), breakPill: lv >= 2 ? (lv - 1) * 3 : 0 }),
+  },
+  {
+    id: 'extraRefresh', name: '敕令重铸', maxLevel: 3,
+    desc: '开局三选一免费刷新次数 +1 / 级',
+    effectText: lv => `免费刷新 +${lv} 次`,
+    cost: lv => ({ gold: 800 * (lv + 1), breakPill: lv >= 1 ? lv * 4 : 0 }),
+  },
+  {
+    id: 'critBoost', name: '天师暴威', maxLevel: 5,
+    desc: '全体灵将基础暴击率 +3% / 级',
+    effectText: lv => `基础暴击 +${lv * 3}%`,
+    cost: lv => ({ gold: 600 * (lv + 1), breakPill: lv >= 2 ? (lv - 1) * 3 : 0 }),
+  },
+  {
+    id: 'swiftSwap', name: '疾风步罡', maxLevel: 5,
+    desc: '换位冷却 -15% / 级，换位后全队短暂提速',
+    effectText: lv => `换位冷却 -${lv * 15}%${lv > 0 ? ' · 换位提速' : ''}`,
+    cost: lv => ({ gold: 550 * (lv + 1), breakPill: lv >= 2 ? (lv - 1) * 2 : 0 }),
+  },
+  {
+    id: 'talismanRage', name: '镇魂余韵', maxLevel: 5,
+    desc: '每次祭出镇魂符，全体灵将额外回怒 +12 / 级',
+    effectText: lv => `用符回怒 +${lv * 12}`,
+    cost: lv => ({ gold: 550 * (lv + 1), breakPill: lv >= 2 ? (lv - 1) * 3 : 0 }),
+  },
+  {
+    id: 'bossSlayer', name: '斩煞克星', maxLevel: 5,
+    desc: '对精英与 Boss 最终伤害 +6% / 级',
+    effectText: lv => `首领增伤 +${lv * 6}%`,
+    cost: lv => ({ gold: 700 * (lv + 1), breakPill: lv >= 2 ? (lv - 1) * 4 : 0 }),
+  },
+];
+
+const TALENT_MAP = Object.fromEntries(TALENT_CONFIGS.map(t => [t.id, t]));
+const BESTIARY_MAP = Object.fromEntries(MONSTER_BESTIARY.map(m => [m.id, m]));
+export const BESTIARY_DMG_PER_ENTRY = 0.02;
 
 export const META_CONSTANTS = Object.freeze({
   storageKey: STORAGE_KEY,
@@ -125,6 +169,35 @@ export function computeTowerStats(level = 1) {
   };
 }
 
+export function computeTalentBonuses(talents = {}) {
+  const lv = id => positiveInt(talents[id]);
+  return {
+    soulfireMult: round(1 + lv('soulfireGain') * 0.10),
+    extraRefreshes: lv('extraRefresh'),
+    critRateBonus: round(lv('critBoost') * 0.03),
+    swapCdMult: round(Math.max(0.25, 1 - lv('swiftSwap') * 0.15)),
+    swapHasteBonus: lv('swiftSwap') > 0 ? 0.10 : 0,
+    talismanRageGain: lv('talismanRage') * 12,
+    bossDmgMult: round(1 + lv('bossSlayer') * 0.06),
+  };
+}
+
+export function computePowerScore(state) {
+  let score = state.wallLevel * 120;
+  for (const id of state.squadIds) {
+    const p = state.heroes[id];
+    if (!p?.unlocked) continue;
+    const stats = computeHeroStats(id, p);
+    const base = HERO_CONFIGS[id];
+    const rarityW = base.rarity === 'SSR' ? 1.3 : base.rarity === 'SR' ? 1.15 : 1.0;
+    score += Math.round((base.hp * 0.15 * stats.hpMult + base.atk * 5 * stats.atkMult) * rarityW);
+  }
+  for (const id of TOWER_IDS) score += (state.towerLevels[id] || 1) * 90;
+  for (const t of TALENT_CONFIGS) score += (state.talents?.[t.id] || 0) * 180;
+  score += (state.bestiary?.seenIds?.length || 0) * 110;
+  return Math.round(score);
+}
+
 export function getBattleModifiers(state) {
   const { selectedChapterId: chapterId, captainId, selectedTalismanId: talismanId } = state;
   const squadIds = [...state.squadIds];
@@ -133,11 +206,23 @@ export function getBattleModifiers(state) {
     const { hpMult, atkMult, defMult, initRage } = computeHeroStats(id, state.heroes[id]);
     return [id, { hpMult, atkMult, defMult, initRage }];
   }));
+  const heroStarPerks = Object.fromEntries(HERO_IDS.map(id => {
+    const stars = state.heroes[id]?.stars || 1;
+    return [id, { stars, critDmgBonus: stars >= 4 ? 0.25 : 0, ultDmgBonus: stars >= 5 ? 0.25 : 0 }];
+  }));
   const towerBonuses = Object.fromEntries(TOWER_IDS.map(id => {
     const { effectMult, costMult } = computeTowerStats(state.towerLevels[id]);
     return [id, { effectMult, costMult }];
   }));
-  return { chapterId, captainId, talismanId, squadIds, wallMaxHp, wallDmgReduce, initSoulfire, heroBonuses, towerBonuses };
+  const talentBonuses = computeTalentBonuses(state.talents);
+  const bestiaryCount = state.bestiary?.seenIds?.length || 0;
+  const bestiaryDmgMult = round(1 + bestiaryCount * BESTIARY_DMG_PER_ENTRY);
+  return {
+    chapterId, captainId, talismanId, squadIds,
+    wallMaxHp, wallDmgReduce, initSoulfire,
+    heroBonuses, heroStarPerks, towerBonuses,
+    talentBonuses, bestiaryDmgMult,
+  };
 }
 
 function freshState(now) {
@@ -167,6 +252,8 @@ function freshState(now) {
     },
     tombTrial: { day: '', count: 0 },
     claimedTowerMilestones: [],
+    talents: Object.fromEntries(TALENT_CONFIGS.map(t => [t.id, 0])),
+    bestiary: { seenIds: [], claimedIds: [] },
   };
 }
 
@@ -222,6 +309,17 @@ function restoreState(saved, now) {
   }
   if (Array.isArray(saved.claimedTowerMilestones)) {
     state.claimedTowerMilestones = TOWER_MILESTONES.map(({ id }) => id).filter(id => saved.claimedTowerMilestones.includes(id));
+  }
+  for (const t of TALENT_CONFIGS) {
+    if (Number.isFinite(saved.talents?.[t.id])) {
+      state.talents[t.id] = Math.min(t.maxLevel, positiveInt(saved.talents[t.id]));
+    }
+  }
+  if (Array.isArray(saved.bestiary?.seenIds)) {
+    state.bestiary.seenIds = [...new Set(saved.bestiary.seenIds.filter(id => Object.hasOwn(BESTIARY_MAP, id)))];
+  }
+  if (Array.isArray(saved.bestiary?.claimedIds)) {
+    state.bestiary.claimedIds = [...new Set(saved.bestiary.claimedIds.filter(id => state.bestiary.seenIds.includes(id)))];
   }
   return state;
 }
@@ -308,6 +406,7 @@ export function createMetaStore(storage = browserStorage()) {
     saved = null;
   }
   let state = restoreState(saved, Date.now());
+  let lastNewBestiaryCount = 0;
 
   function save(next) {
     storage?.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -334,9 +433,32 @@ export function createMetaStore(storage = browserStorage()) {
   return {
     getState: () => structuredClone(state),
     getBattleModifiers: () => getBattleModifiers(state),
+    getPowerScore: () => computePowerScore(state),
+    getLastNewBestiaryCount: () => lastNewBestiaryCount,
     canSelectChapter: id => canSelectChapter(state, id),
     getIdlePreview: (now = Date.now()) => idlePreview(state, now),
     getTowerMilestones: () => towerMilestones(state),
+    getBestiaryStatus: () => {
+      const seen = new Set(state.bestiary.seenIds);
+      const claimed = new Set(state.bestiary.claimedIds);
+      const entries = MONSTER_BESTIARY.map(entry => ({
+        ...entry,
+        unlocked: seen.has(entry.id),
+        claimed: claimed.has(entry.id),
+      }));
+      return {
+        entries,
+        unlockedCount: seen.size,
+        totalCount: MONSTER_BESTIARY.length,
+        dmgBonusPct: Math.round(seen.size * BESTIARY_DMG_PER_ENTRY * 100),
+      };
+    },
+    getTalentCost: id => {
+      const cfg = TALENT_MAP[id];
+      if (!cfg) return null;
+      const lv = state.talents[id] || 0;
+      return lv < cfg.maxLevel ? cfg.cost(lv) : null;
+    },
     hasFreeSummon: (now = Date.now()) => state.gacha.lastFreeDay !== currentDay(now),
     getTombTrialsLeft: (now = Date.now()) => TRIAL_LIMIT - (state.tombTrial.day === currentDay(now) ? state.tombTrial.count : 0),
 
@@ -482,7 +604,30 @@ export function createMetaStore(storage = browserStorage()) {
       return { ok: true, reward };
     }),
 
-    settleBattle({ chapterId, victory, waveReached, kills }) {
+    upgradeTalent: id => mutate(next => {
+      const cfg = TALENT_MAP[id];
+      if (!cfg) return resultError('秘术不存在');
+      const lv = next.talents[id] || 0;
+      if (lv >= cfg.maxLevel) return resultError('该秘术已达满级');
+      const cost = cfg.cost(lv);
+      if (!canAfford(next.currencies, cost)) return resultError('升级材料不足');
+      applyCurrency(next.currencies, cost, -1);
+      next.talents[id] = lv + 1;
+      return { ok: true, level: lv + 1 };
+    }),
+
+    claimBestiaryReward: id => mutate(next => {
+      const entry = BESTIARY_MAP[id];
+      if (!entry) return resultError('图鉴条目不存在');
+      if (!next.bestiary.seenIds.includes(id)) return resultError('尚未遭遇该邪祟');
+      if (next.bestiary.claimedIds.includes(id)) return resultError('首遇悬赏已领取');
+      next.bestiary.claimedIds.push(id);
+      const reward = { jade: entry.rewardJade };
+      applyCurrency(next.currencies, reward);
+      return { ok: true, reward };
+    }),
+
+    settleBattle({ chapterId, victory, waveReached, kills, seenMonsters = [] }) {
       if (!isChapterId(chapterId)) throw new RangeError('Invalid battle chapter');
       const next = structuredClone(state);
       const wave = positiveInt(waveReached);
@@ -498,6 +643,25 @@ export function createMetaStore(storage = browserStorage()) {
       };
       next.bestWaveByChapter[chapterId] = Math.max(wave, next.bestWaveByChapter[chapterId] ?? 0);
       if (firstClear) next.clearedChapters.push(chapterId);
+
+      // 随关卡波次与实战遭遇解锁邪祟图鉴
+      const unlockedBefore = next.bestiary.seenIds.length;
+      const seenSet = new Set(next.bestiary.seenIds);
+      for (const id of seenMonsters) {
+        if (Object.hasOwn(BESTIARY_MAP, id)) seenSet.add(id);
+      }
+      const chDef = CHAPTER_MAP[chapterId];
+      if (chDef) {
+        const waveLimit = victory ? chDef.waves.length : Math.min(wave, chDef.waves.length);
+        for (let i = 0; i < waveLimit; i++) {
+          for (const sp of chDef.waves[i].spawns) {
+            if (Object.hasOwn(BESTIARY_MAP, sp.type)) seenSet.add(sp.type);
+          }
+        }
+      }
+      next.bestiary.seenIds = [...seenSet];
+      lastNewBestiaryCount = Math.max(0, next.bestiary.seenIds.length - unlockedBefore);
+
       applyCurrency(next.currencies, reward);
       save(next);
       return reward;

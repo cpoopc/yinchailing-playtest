@@ -11,6 +11,11 @@ import {
 import { drawUltVfx } from './ult-vfx.js';
 import { drawProjectileSprite } from './proj-vfx.js';
 import { drawCommonEffect, drawZoneSprite, drawTelegraphSprite } from './common-vfx.js';
+import {
+  drawChapterAmbientVfx,
+  computeProjectileVisualPos,
+  drawProjectileStyleOverlay,
+} from './map-vfx.js';
 
 const TAU = Math.PI * 2;
 const JADE = '#a2dfc9';
@@ -218,15 +223,16 @@ export class BattleRenderer {
     this.drawWallBarrier(ctx, engine, nowSec);
     this.drawTowers(ctx, engine, nowSec);
     this.drawHeroSlots(ctx, engine, dragState, nowSec);
-    this.drawTelegraphs(ctx, engine, nowSec);
     this.drawHeroes(ctx, engine, dragState, nowSec);
     this.drawDolls(ctx, engine, nowSec);
-    this.drawMonsters(ctx, engine, nowSec);
+    this.drawMonsters(ctx, engine, nowSec, uiState.inspectedMonsterId);
     this.drawProjectiles(ctx, engine, nowSec);
+    this.drawTelegraphs(ctx, engine, nowSec);
     this.drawEffects(ctx, engine, nowSec);
     this.drawAmbientForeground(ctx, nowSec);
 
     if (engine.bulletTime) {
+      const tipY = WORLD.HERO_SLOTS[0].y - 58;
       ctx.fillStyle = 'rgba(8, 18, 26, 0.28)';
       ctx.fillRect(0, 0, WORLD.W, WORLD.H);
       ctx.save();
@@ -234,14 +240,14 @@ export class BattleRenderer {
       ctx.strokeStyle = '#4de2a8';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.roundRect(WORLD.W / 2 - 96, 356, 192, 24, 12);
+      ctx.roundRect(WORLD.W / 2 - 96, tipY, 192, 24, 12);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#4de2a8';
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⏱ 子弹时间 · 拖至发光槽位换位', WORLD.W / 2, 368);
+      ctx.fillText('⏱ 子弹时间 · 拖至发光槽位换位', WORLD.W / 2, tipY + 12);
       ctx.restore();
     }
 
@@ -286,34 +292,13 @@ export class BattleRenderer {
 
     const totalWaves = engine.waves?.length || WAVES.length;
     const wave = unit(engine.waveIndex / Math.max(1, totalWaves - 1));
-    const hasBoss = engine.monsters.some(monster => monster.cfg.isBoss && monster.hp > 0);
     ctx.save();
     ctx.globalAlpha = unit(0.22 + wave * 0.22);
     ctx.fillStyle = paint.edge;
     ctx.fillRect(0, 0, WORLD.W, WORLD.H);
-    if (hasBoss) {
-      ctx.globalAlpha = unit(0.36 + Math.sin(t * 1.6) * 0.09);
-      ctx.fillStyle = paint.boss;
-      ctx.fillRect(0, 0, WORLD.W, WORLD.H);
-    }
-    if (engine.riverFogActive) {
-      ctx.globalAlpha = unit(0.28 + Math.sin(t * 2.1) * 0.06);
-      ctx.fillStyle = engine.chapter?.theme?.fogColor || 'rgba(18,36,56,0.34)';
-      ctx.fillRect(0, 0, WORLD.W, WORLD.H);
-    }
     ctx.restore();
 
-    this.drawWellAura(ctx, t);
-    const lanternRadius = positive(25 + Math.sin(t * 2.2) * 4);
-    for (const [x, y] of VILLAGE_LANTERNS) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(lanternRadius, lanternRadius);
-      ctx.globalAlpha = unit(0.34);
-      ctx.fillStyle = paint.mist;
-      ctx.fillRect(-1, -1, 2, 2);
-      ctx.restore();
-    }
+    drawChapterAmbientVfx(ctx, engine, t, WORLD);
   }
 
   drawWellAura(ctx, t) {
@@ -424,9 +409,12 @@ export class BattleRenderer {
   }
 
   drawTowerRangePreview(ctx, engine, uiState, t) {
-    if (uiState.activeTowerSlotId === null || uiState.activeTowerSlotId === undefined) return;
-    const tower = engine.towers.find(x => x.id === uiState.activeTowerSlotId);
+    const selectedSlotId = uiState.selectedTower?.id ?? uiState.selectedTower;
+    const slotId = selectedSlotId ?? uiState.activeTowerSlotId;
+    if (slotId == null) return;
+    const tower = engine.towers.find(x => x.id === slotId);
     if (!tower) return;
+    if (selectedSlotId != null) this.drawSelectedTowerAnchor(ctx, tower, t);
     const typeKey = tower.type || uiState.previewTowerType || 'censer';
     const cfg = TOWER_CONFIGS[typeKey];
     if (!cfg) return;
@@ -442,6 +430,35 @@ export class BattleRenderer {
     ctx.strokeStyle = cfg.color || '#5ef2c2';
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  drawSelectedTowerAnchor(ctx, tower, t) {
+    const pulse = Math.sin(t * 2.8);
+    const radiusX = (tower.type ? 38 : 34) + pulse * 1.5;
+    const radiusY = (tower.type ? 38 : 27) + pulse * 1.5;
+    const top = 14;
+
+    ctx.save();
+    ctx.strokeStyle = '#bdd69a';
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha *= 0.68 + pulse * 0.16;
+    ctx.beginPath();
+    ctx.ellipse(tower.x, tower.y, radiusX, radiusY, 0, 0, TAU);
+    ctx.stroke();
+
+    ctx.globalAlpha *= 0.72;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(tower.x, tower.y - radiusY - 3);
+    ctx.lineTo(tower.x, top);
+    ctx.stroke();
+
+    ctx.fillStyle = '#d7df9e';
+    ctx.beginPath();
+    ctx.arc(tower.x, top, 2.5, 0, TAU);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -472,34 +489,31 @@ export class BattleRenderer {
         ctx.stroke();
       }
 
-      if (drawTelegraphSprite(ctx, { ...tg, y }, progress, t)) {
+      if (!drawTelegraphSprite(ctx, { ...tg, y }, progress, t)) {
+        // 朱砂外环保留石道纹理，内侧弧线显示蓄力进度。
+        ctx.beginPath();
+        ctx.arc(tg.x, y, radius, 0, TAU);
+        ctx.fillStyle = `rgba(179, 36, 45, ${0.17 + progress * 0.25})`;
+        ctx.fill();
+        ctx.strokeStyle = '#ff776a';
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(tg.x, y, positive(radius - 5), -Math.PI / 2, -Math.PI / 2 + TAU * progress);
+        ctx.strokeStyle = '#ffd0a4';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(tg.x, y);
+        ctx.rotate(t * 0.94);
+        ctx.scale((radius + 7) / 21, (radius + 7) / 21);
+        ctx.strokeStyle = '#ff988ba6';
+        ctx.lineWidth = 0.8;
+        ctx.stroke(this.trigrams);
         ctx.restore();
-        continue;
       }
-
-      // 朱砂外环保留石道纹理，内侧弧线显示蓄力进度。
-      ctx.beginPath();
-      ctx.arc(tg.x, y, radius, 0, TAU);
-      ctx.fillStyle = `rgba(179, 36, 45, ${0.17 + progress * 0.25})`;
-      ctx.fill();
-      ctx.strokeStyle = '#ff776a';
-      ctx.lineWidth = 1.7;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(tg.x, y, positive(radius - 5), -Math.PI / 2, -Math.PI / 2 + TAU * progress);
-      ctx.strokeStyle = '#ffd0a4';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      ctx.save();
-      ctx.translate(tg.x, y);
-      ctx.rotate(t * 0.94);
-      ctx.scale((radius + 7) / 21, (radius + 7) / 21);
-      ctx.strokeStyle = '#ff988ba6';
-      ctx.lineWidth = 0.8;
-      ctx.stroke(this.trigrams);
-      ctx.restore();
 
       // 倒计时警示文字
       ctx.font = 'bold 11px sans-serif';
@@ -507,9 +521,10 @@ export class BattleRenderer {
       ctx.strokeStyle = 'rgba(0,0,0,0.9)';
       ctx.lineWidth = 3;
       ctx.fillStyle = '#ffe066';
-      const label = `⚠ ${tg.timer.toFixed(1)}s 躲避!`;
-      ctx.strokeText(label, tg.x, tg.y - radius - 6);
-      ctx.fillText(label, tg.x, tg.y - radius - 6);
+      const label = `⚠ ${tg.timer.toFixed(1)}s 轰击灵脉!`;
+      const labelY = Math.min(WORLD.H - 8, y + radius + 8);
+      ctx.strokeText(label, tg.x, labelY);
+      ctx.fillText(label, tg.x, labelY);
       ctx.restore();
     }
   }
@@ -844,7 +859,7 @@ export class BattleRenderer {
 
       ctx.save();
 
-      if (!h.dead && h.rage >= 100) {
+      if (h.rage >= 100) {
         this.drawFormation(ctx, baseX, baseY + 13, {
           size: 1.37, tilt: 0.52, angle: t * 0.82, color: '#ffdb91', strength: 1, seal: true,
         });
@@ -856,15 +871,13 @@ export class BattleRenderer {
       }
 
       // 前排阻挡范围微光
-      if (!h.dead && h.row === 'front') {
+      if (h.row === 'front') {
         ctx.strokeStyle = h.shield > 0 ? 'rgba(77, 226, 168, 0.45)' : 'rgba(224, 180, 92, 0.14)';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(baseX, baseY, 44, 0, Math.PI * 2);
         ctx.stroke();
       }
-
-      ctx.globalAlpha = h.dead ? 0.35 : 1;
 
       // 脚底阴影（随呼吸/浮空微缩）
       const shadowScale = Math.max(0.65, 1 - Math.max(0, -tr.dy) * 0.025);
@@ -874,9 +887,7 @@ export class BattleRenderer {
       ctx.fill();
 
       // 阵营灵气与开大升华光环
-      if (!h.dead) {
-        drawHeroAmbient(ctx, h, drawX, drawY, t);
-      }
+      drawHeroAmbient(ctx, h, drawX, drawY, t);
 
       // 角色精灵图（带呼吸挤压、普攻前冲、开大浮空、受击微颤）
       const sprite = this.getSprite(`hero_${h.id}`);
@@ -893,7 +904,7 @@ export class BattleRenderer {
         ctx.arc(0, 6, 20, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (h.animHit > 0.05 && !h.dead) {
+      if (h.animHit > 0.05) {
         ctx.fillStyle = `rgba(255, 120, 100, ${unit(h.animHit * 0.32)})`;
         ctx.beginPath();
         ctx.arc(0, 2, size * 0.34, 0, TAU);
@@ -902,7 +913,7 @@ export class BattleRenderer {
       ctx.restore();
 
       // 护盾结界（前排专属高辨识度荆棘符盾 / 六角石壁结界）
-      if (h.shield > 0 && !h.dead) {
+      if (h.shield > 0) {
         ctx.save();
         ctx.translate(drawX, drawY - 2);
         if (h.id === 'U01') {
@@ -959,24 +970,6 @@ export class BattleRenderer {
         ctx.restore();
       }
 
-      // 石敢当前排护佑连光（视觉传达“替后排减伤 25%”）
-      if (!h.dead && h.id === 'U02' && h.row === 'front') {
-        const backAllies = engine.heroes.filter(a => !a.dead && a.row === 'back');
-        if (backAllies.length > 0) {
-          ctx.save();
-          ctx.strokeStyle = `rgba(230, 191, 107, ${0.18 + Math.sin(t * 2.5) * 0.08})`;
-          ctx.lineWidth = 1.4;
-          ctx.setLineDash([4, 4]);
-          for (const ally of backAllies) {
-            ctx.beginPath();
-            ctx.moveTo(baseX, baseY + 10);
-            ctx.lineTo(ally.x, ally.y - 6);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-      }
-
       // 阶位星与进化角标
       const factionColor = FACTIONS[h.cfg.faction].color;
       ctx.fillStyle = factionColor;
@@ -989,27 +982,12 @@ export class BattleRenderer {
       ctx.strokeText(starLabel, drawX, drawY - 32);
       ctx.fillText(starLabel, drawX, drawY - 32);
 
-      // 阵亡倒计时或名字条
-      if (h.dead) {
-        ctx.fillStyle = 'rgba(10, 12, 18, 0.88)';
-        ctx.beginPath();
-        ctx.roundRect(drawX - 18, drawY - 6, 36, 15, 4);
-        ctx.fill();
-        ctx.fillStyle = '#ff8b7a';
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(`${Math.ceil(h.reviveTimer)}s`, drawX, drawY + 2);
-      }
-
-      // 血条 & 怒气条
-      if (!h.dead) {
-        const bw = 40;
-        ctx.fillStyle = 'rgba(8, 10, 14, 0.9)';
-        ctx.fillRect(baseX - bw / 2, baseY + 21, bw, 4.5);
-        ctx.fillStyle = '#4de2a8';
-        ctx.fillRect(baseX - bw / 2, baseY + 21, bw * unit(h.hp / h.maxHp), 4.5);
-        ctx.fillStyle = h.rage >= 100 ? '#ffe57f' : '#e0a93e';
-        ctx.fillRect(baseX - bw / 2, baseY + 26.5, bw * unit(h.rage / 100), 2.5);
-      }
+      // 灵将怒气条
+      const bw = 36;
+      ctx.fillStyle = 'rgba(8, 10, 14, 0.85)';
+      ctx.fillRect(baseX - bw / 2, baseY + 22, bw, 3);
+      ctx.fillStyle = h.rage >= 100 ? '#ffe57f' : '#e0a93e';
+      ctx.fillRect(baseX - bw / 2, baseY + 22, bw * unit(h.rage / 100), 3);
 
       ctx.restore();
     }
@@ -1038,7 +1016,7 @@ export class BattleRenderer {
     }
   }
 
-  drawMonsters(ctx, engine, t) {
+  drawMonsters(ctx, engine, t, inspectedMonsterId) {
     // 按 Y 排序保证前后遮挡自然
     const sorted = [...engine.monsters].sort((a, b) => a.y - b.y);
     for (const m of sorted) {
@@ -1048,24 +1026,27 @@ export class BattleRenderer {
       const my = m.y + tr.dy;
       const r = positive(m.cfg.radius);
       const sprite = this.getSprite(`monster_${m.type}`);
-      const size = m.cfg.isBoss ? 86 : m.cfg.isElite ? 62 : r * 3.1;
+      const size = m.cfg.isBoss ? 124 : m.cfg.isElite ? 68 : r * 3.1;
 
       // 脚底阴影
       const shScale = Math.max(0.65, 1 - Math.max(0, -tr.dy) * 0.03);
+      const shRx = (m.cfg.isBoss ? r * 1.35 : r * 0.9) * shScale;
+      const shRy = (m.cfg.isBoss ? r * 0.52 : r * 0.35) * shScale;
+      const shY = m.y + (m.cfg.isBoss ? size * 0.36 : r * 0.85);
       ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
-      ctx.ellipse(m.x + tr.dx * 0.5, m.y + r * 0.85, r * 0.9 * shScale, r * 0.35 * shScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(m.x + tr.dx * 0.5, shY, shRx, shRy, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Boss 暗红旋转魔阵
       if (m.cfg.isBoss) {
         ctx.save();
-        ctx.translate(mx, m.y + r * 0.5);
+        ctx.translate(mx, m.y + size * 0.24);
         ctx.scale(1, 0.5);
         ctx.rotate(-t * 1.6);
-        this.traceOctagon(ctx, 0, 0, r + 16);
-        ctx.strokeStyle = m.enraged ? 'rgba(255, 51, 85, 0.95)' : 'rgba(201, 59, 43, 0.7)';
-        ctx.lineWidth = 2.5;
+        this.traceOctagon(ctx, 0, 0, r + 28);
+        ctx.strokeStyle = m.enraged ? 'rgba(255, 51, 85, 0.95)' : 'rgba(201, 59, 43, 0.75)';
+        ctx.lineWidth = 2.8;
         ctx.stroke();
         ctx.restore();
       }
@@ -1101,6 +1082,27 @@ export class BattleRenderer {
       }
       ctx.restore();
 
+      if (m.blockedBy && m.blockHoldMax > 0) {
+        const start = -Math.PI / 2;
+        ctx.beginPath();
+        ctx.arc(mx, my - 4, r + 5, start, start + TAU * unit(m.blockHoldTimer / m.blockHoldMax));
+        ctx.strokeStyle = '#afe5bc';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      if (m.uid === inspectedMonsterId && m.hp > 0 && !m.dead) {
+        ctx.save();
+        ctx.strokeStyle = GOLD;
+        ctx.globalAlpha *= 0.78;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.arc(mx, my - 4, size * 0.5 + 3, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 血条
       if (m.freezeTimer > 0) {
         ctx.save();
@@ -1118,21 +1120,22 @@ export class BattleRenderer {
         ctx.stroke();
         ctx.restore();
       }
-      const bw = m.cfg.isBoss ? 68 : m.cfg.isElite ? 48 : 30;
+      const bw = m.cfg.isBoss ? 92 : m.cfg.isElite ? 52 : 30;
+      const bh = m.cfg.isBoss ? 6 : 4.5;
       const barY = my - size * 0.48 - 6;
       ctx.fillStyle = 'rgba(0,0,0,0.85)';
-      ctx.fillRect(mx - bw / 2, barY, bw, 4.5);
+      ctx.fillRect(mx - bw / 2, barY, bw, bh);
       ctx.fillStyle = m.cfg.isBoss ? '#ff3355' : m.cfg.isElite ? '#c480ff' : '#e04a36';
-      ctx.fillRect(mx - bw / 2, barY, bw * unit(m.hp / m.maxHp), 4.5);
+      ctx.fillRect(mx - bw / 2, barY, bw * unit(m.hp / m.maxHp), bh);
 
-      // 状态角标
-      if (m.soulMarks > 0 || m.burnStacks > 0 || m.stunTimer > 0 || m.freezeTimer > 0) {
+      // 状态角标（含溺魂水鬼寒水护壳层数提示）
+      if (m.soulMarks > 0 || m.burnStacks > 0 || m.stunTimer > 0 || m.freezeTimer > 0 || m.frostShell > 0) {
         ctx.font = 'bold 9px sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = 'rgba(0,0,0,0.9)';
         ctx.lineWidth = 2.5;
         ctx.fillStyle = '#fff';
-        const st = `${m.soulMarks > 0 ? `魂${m.soulMarks}` : ''}${m.burnStacks > 0 ? `🔥${m.burnStacks}` : ''}${m.freezeTimer > 0 ? '❄冻' : m.stunTimer > 0 ? '定' : ''}`;
+        const st = `${m.frostShell > 0 ? `🛡${m.frostShell}` : ''}${m.soulMarks > 0 ? `魂${m.soulMarks}` : ''}${m.burnStacks > 0 ? `🔥${m.burnStacks}` : ''}${m.freezeTimer > 0 ? '❄冻' : m.stunTimer > 0 ? '定' : ''}`;
         ctx.strokeText(st, mx, m.y + r + 11);
         ctx.fillText(st, mx, m.y + r + 11);
       }
@@ -1147,9 +1150,12 @@ export class BattleRenderer {
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       const angle = Math.atan2(finite(p.ty, p.y) - p.y, finite(p.tx, p.x) - p.x);
       const tail = Math.min(31, positive(p.speed * p.age));
+      drawProjectileStyleOverlay(ctx, p, angle, t);
+      const vis = computeProjectileVisualPos(p);
+      const visScale = (p.sub ? 0.72 : 1) * vis.scale;
       ctx.save();
-      ctx.translate(p.x, p.y);
-      if (p.sub) ctx.scale(0.72, 0.72);
+      ctx.translate(vis.drawX, vis.drawY);
+      if (visScale !== 1) ctx.scale(visScale, visScale);
 
       if (p.element) {
         if (drawProjectileSprite(ctx, { ...p, x: 0, y: 0, sub: false }, angle, t)) {

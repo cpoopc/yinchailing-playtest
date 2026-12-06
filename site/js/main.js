@@ -8,6 +8,12 @@ import { createMetaUI } from './meta-ui.js';
 import { BattleEngine, WORLD } from './engine.js';
 import { BattleRenderer } from './renderer.js';
 import { sfx } from './sfx.js';
+import { music } from './music.js';
+import { HERO_PROJECTILE_PROFILES } from './combat-mechanics.js';
+import {
+  MONSTER_GUIDANCE_MAP, PROJECTILE_COUNTER_MATRIX, STATUS_EFFECT_GLOSSARY,
+  describeMonsterInstance, getChapterMonsterGuide,
+} from './combat-guidance.js';
 import { renderArtifactIcon } from './artifacts.js';
 import { ELEMENT_BULLETS, getHeroSkillTree, isSkillNodeUnlocked } from './skill-tree.js';
 
@@ -30,10 +36,17 @@ const wallHpText = document.getElementById('wall-hp-text');
 const synergyStrip = document.getElementById('synergy-strip');
 const artifactStrip = document.getElementById('artifact-strip');
 const ultBar = document.getElementById('ult-bar');
+const ultSlots = new Map();
 
 const btnPause = document.getElementById('btn-pause');
+const btnStats = document.getElementById('btn-stats');
+const btnGuide = document.getElementById('btn-guide');
+const pauseIcon = btnPause.querySelector('use');
 const btnMute = document.getElementById('btn-mute');
 const btnSpeed = document.getElementById('btn-speed');
+const statsPopover = document.getElementById('stats-popover');
+const statsPopBody = document.getElementById('stats-pop-body');
+const statsPopClose = document.getElementById('stats-pop-close');
 const btnTalisman = document.getElementById('btn-talisman');
 const talismanNameEl = document.getElementById('talisman-name');
 const talismanCountEl = document.getElementById('talisman-count');
@@ -44,6 +57,19 @@ const towerMenu = document.getElementById('tower-menu');
 const towerMenuTitle = document.getElementById('tower-menu-title');
 const towerMenuBody = document.getElementById('tower-menu-body');
 const towerMenuClose = document.getElementById('tower-menu-close');
+
+const guideDrawer = document.getElementById('guide-drawer');
+const guideClose = document.getElementById('guide-close');
+const guideTabs = [...guideDrawer.querySelectorAll('[role="tab"]')];
+const intelBanner = document.getElementById('intel-banner');
+const intelCopy = document.getElementById('intel-copy');
+const intelDetails = document.getElementById('intel-details');
+const monsterCapsule = document.getElementById('monster-capsule');
+const monsterName = document.getElementById('monster-name');
+const monsterHp = document.getElementById('monster-hp');
+const monsterTags = document.getElementById('monster-tags');
+const monsterCounter = document.getElementById('monster-counter');
+const monsterGuide = document.getElementById('monster-guide');
 
 const startOverlay = document.getElementById('start-overlay');
 const captainPicker = document.getElementById('captain-picker');
@@ -62,6 +88,7 @@ const endSeal = document.getElementById('end-seal');
 const endTitle = document.getElementById('end-title');
 const endDesc = document.getElementById('end-desc');
 const endStats = document.getElementById('end-stats');
+const endContrib = document.getElementById('end-contrib');
 const endSettlement = document.getElementById('end-settlement');
 const btnRestart = document.getElementById('btn-restart');
 const btnBackHome = document.getElementById('btn-back-home');
@@ -72,25 +99,20 @@ const stHeroName = document.getElementById('st-hero-name');
 const stHeroElem = document.getElementById('st-hero-elem');
 const stNodes = document.getElementById('st-nodes');
 const stClose = document.getElementById('st-close');
-let pausedBySkillTree = false;
+let skillTreeTrigger = null;
 
 function closeSkillTreeModal() {
   skillTreeOverlay.classList.add('hidden');
-  engine.uiBusy = activeTowerSlotId !== null || Boolean(dragState);
-  if (pausedBySkillTree) {
-    pausedBySkillTree = false;
-    if (engine.state === 'paused') engine.state = 'playing';
-  }
+  syncBattlePause();
+  skillTreeTrigger?.focus();
+  skillTreeTrigger = null;
 }
 
-function openSkillTreeModal(hero) {
-  if (!hero) return;
-  closeTowerMenu();
-  if (engine.state === 'playing') {
-    engine.state = 'paused';
-    pausedBySkillTree = true;
-  }
-  engine.uiBusy = true;
+function openSkillTreeModal(hero, trigger) {
+  if (!hero || !isBattleActive()) return;
+  skillTreeTrigger = trigger;
+  skillTreeOverlay.classList.remove('hidden');
+  setBattleSurface(null);
   stHeroImg.src = `./assets/sprites/hero_${hero.id}.png?v=4`;
   const fac = FACTIONS[hero.cfg.faction];
   stHeroName.innerHTML = `${fac?.iconImg ? `<img src="${fac.iconImg}" alt="${fac.name}" style="width:18px;height:18px;vertical-align:-3px;margin-right:5px;border-radius:4px;" />` : ''}${hero.cfg.name} · ${'★'.repeat(hero.tier)} 技能树`;
@@ -127,7 +149,7 @@ function openSkillTreeModal(hero) {
     <div class="st-connector">▼ 点亮 T2 解锁 T3 终极奥义 ▼</div>
     <div class="st-tier-row single">${t3.map(renderNode).join('')}</div>
   `;
-  skillTreeOverlay.classList.remove('hidden');
+  stClose.focus();
 }
 
 stClose.onclick = closeSkillTreeModal;
@@ -138,18 +160,25 @@ skillTreeOverlay.addEventListener('click', (e) => {
 let selectedCaptain = 'U01';
 let selectedTalisman = 'S01';
 let activeTowerSlotId = null;
-let previewTowerType = 'censer';
-let toastTimer = null;
+let previewTowerType = null;
+let inspectedMonsterId = null;
+let activeIntel = null;
+let battleSurface = null;
+let surfaceTimer = null;
+let manualPause = false;
+let pausedByPanel = false;
 let draftInputLocked = false;
 let draftLockTimer = null;
 
 // 拖拽状态
-let dragState = null; // { heroUid, x, y }
+let dragState = null; // { heroUid, pointerId, x, y }
 let hudDirty = true;
 
 const engine = new BattleEngine({
   onDraft: renderDraftModal,
   onToast: showToast,
+  onIntel: handleEncounterIntel,
+  onAudioAlert: cue => music.duck(cue === 'fog' ? 1.35 : 0.75),
   onEnd: renderEndModal,
   onHudDirty: () => { hudDirty = true; },
 });
@@ -221,22 +250,31 @@ const metaUI = createMetaUI({
 });
 
 function launchBattle(chapterId, modifiers = metaStore.getBattleModifiers()) {
-  sfx.bell(660);
+  sfx.cue('confirm');
   const ch = getChapter(chapterId || modifiers.chapterId || 'ch1');
   activeChapterId = ch.id;
+  gameShell.dataset.chapter = ch.id;
+  music.setScene(ch.id);
   battleSettled = false;
   metaUI.hide();
   startOverlay.classList.add('hidden');
   endOverlay.classList.add('hidden');
+  skillTreeOverlay.classList.add('hidden');
+  skillTreeTrigger = null;
+  manualPause = false;
+  pausedByPanel = false;
+  dragState = null;
+  setBattleSurface(null);
   if (chapterLabel) chapterLabel.textContent = ch.name;
   engine.reset(modifiers.captainId || selectedCaptain, modifiers.talismanId || selectedTalisman, {
     ...modifiers,
     chapterId: ch.id,
   });
   btnSpeed.textContent = '1x';
-  btnPause.textContent = '⏸';
-  btnAutoUlt.classList.add('active');
-  btnAutoUlt.textContent = '自动开大: 开';
+  btnSpeed.classList.remove('active');
+  btnSpeed.setAttribute('aria-pressed', 'false');
+  syncPauseButton();
+  syncAutoUltButton();
   engine.startGame();
   syncHud();
 }
@@ -255,39 +293,163 @@ if (btnBackHome) {
     endOverlay.classList.add('hidden');
     metaUI.refresh();
     metaUI.show();
+    music.setScene('city');
   };
 }
 
 // 默认进入主城大厅
 metaUI.show();
+music.setScene('city');
 
-// ---------- HUD 与按钮事件 ----------
-btnPause.onclick = () => {
-  if (engine.state === 'playing') {
-    engine.state = 'paused';
-    btnPause.textContent = '▶';
-    showToast('已暂停');
-  } else if (engine.state === 'paused') {
-    engine.state = 'playing';
-    btnPause.textContent = '⏸';
+const AUDIO_MUTE_KEY = 'ycl.audio.muted';
+const muteButtons = [btnMute, gameShell.querySelector('#btn-home-mute')].filter(Boolean);
+function syncSoundButtons() {
+  for (const button of muteButtons) {
+    button.querySelector('use').setAttribute('href', sfx.muted ? '#icon-muted' : '#icon-sound');
+    button.setAttribute('aria-pressed', String(sfx.muted));
+    button.title = sfx.muted ? '取消静音' : '静音';
   }
+}
+
+try {
+  if (localStorage.getItem(AUDIO_MUTE_KEY) === '1') sfx.toggleMute();
+} catch { /* 存储受限时沿用本次会话的设置 */ }
+syncSoundButtons();
+for (const button of muteButtons) {
+  button.onclick = () => {
+    const muted = sfx.toggleMute();
+    music.setMuted(muted);
+    syncSoundButtons();
+    try { localStorage.setItem(AUDIO_MUTE_KEY, muted ? '1' : '0'); } catch { /* 本次会话仍然生效 */ }
+  };
+}
+// 在交互回调内解锁音频。页面打开时先选择曲目，待用户交互后播放。
+document.addEventListener('click', event => {
+  if (!muteButtons.some(button => button.contains(event.target))) music.unlock();
+}, { capture: true });
+document.addEventListener('visibilitychange', () => music.setHidden(document.hidden));
+music.setHidden(document.hidden);
+
+// ---------- Pause and battle surfaces ----------
+function isBattleActive() {
+  return engine.state === 'playing' || engine.state === 'paused';
+}
+
+function syncBattlePause() {
+  const panelTakesPause = battleSurface === towerMenu || battleSurface === guideDrawer
+    || !skillTreeOverlay.classList.contains('hidden');
+  engine.uiBusy = panelTakesPause || Boolean(dragState);
+  if (!isBattleActive()) {
+    pausedByPanel = false;
+    return;
+  }
+  if (panelTakesPause && engine.state === 'playing') pausedByPanel = true;
+  if (panelTakesPause || manualPause) {
+    engine.state = 'paused';
+  } else if (pausedByPanel) {
+    engine.state = 'playing';
+    pausedByPanel = false;
+  }
+  hudDirty = true;
+}
+
+function setBattleSurface(next) {
+  clearTimeout(surfaceTimer);
+  if (battleSurface !== next) {
+    battleSurface?.classList.add('hidden');
+    if (battleSurface === towerMenu) {
+      activeTowerSlotId = null;
+      previewTowerType = null;
+    }
+    if (battleSurface === monsterCapsule) inspectedMonsterId = null;
+    if (battleSurface === intelBanner) activeIntel = null;
+    battleSurface = next;
+    next?.classList.remove('hidden');
+    btnGuide.setAttribute('aria-expanded', String(next === guideDrawer));
+    btnStats.setAttribute('aria-expanded', String(next === statsPopover));
+  }
+  syncBattlePause();
+}
+
+function hasBattlePanel() {
+  return battleSurface === towerMenu || battleSurface === guideDrawer || battleSurface === statsPopover;
+}
+
+function syncPauseButton() {
+  btnPause.setAttribute('aria-pressed', String(manualPause));
+  pauseIcon.setAttribute('href', manualPause ? '#icon-play' : '#icon-pause');
+  btnPause.title = manualPause ? '取消手动暂停' : '手动暂停';
+}
+
+btnPause.onclick = () => {
+  if (!isBattleActive()) return;
+  manualPause = !manualPause;
+  if (!manualPause && !pausedByPanel) engine.state = 'playing';
+  syncBattlePause();
+  syncPauseButton();
+  if (manualPause) showToast('已暂停');
+  else if (battleSurface === toastBanner && toastBanner.textContent === '已暂停') setBattleSurface(null);
 };
 
-btnMute.onclick = () => {
-  const muted = sfx.toggleMute();
-  btnMute.textContent = muted ? '🔇' : '🔊';
+function renderContribRows(summary, showTitle = false) {
+  if (!summary || !summary.rows || summary.rows.length === 0) {
+    return '<div class="contrib-meta">暂无伤害数据</div>';
+  }
+  const title = showTitle ? '<div class="contrib-title">📊 灵将与镇物贡献榜</div>' : '';
+  return title + summary.rows.slice(0, 6).map(r => {
+    const pct = Math.min(100, Math.max(0, r.sharePct || 0));
+    const badges = (r.badges || []).map(b => `<span class="contrib-badge">${b}</span>`).join('');
+    const extras = [
+      `斩 ${r.kills}`,
+      `秒伤 ${Math.round(r.dps || 0)}`,
+      r.ultCasts > 0 ? `大招 ${r.ultCasts}` : '',
+      r.tanked > 0 ? `承伤 ${Math.round(r.tanked).toLocaleString()}` : '',
+    ].filter(Boolean).join(' · ');
+    return `
+      <div class="contrib-row">
+        <div class="contrib-row-top">
+          <span class="contrib-name">${r.icon ? `<img src="${r.icon}" alt="" />` : ''}${r.name}${badges}</span>
+          <span class="contrib-nums">${Math.round(r.damage).toLocaleString()} (${pct.toFixed(0)}%)</span>
+        </div>
+        <div class="contrib-bar-track"><div class="contrib-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="contrib-meta">${extras}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+btnStats.onclick = () => {
+  if (!isBattleActive()) return;
+  if (battleSurface === statsPopover) {
+    setBattleSurface(null);
+    return;
+  }
+  statsPopBody.innerHTML = renderContribRows(engine.getBattleStats(), false);
+  setBattleSurface(statsPopover);
+};
+
+statsPopClose.onclick = () => {
+  setBattleSurface(null);
+  btnStats.focus();
 };
 
 btnSpeed.onclick = () => {
   sfx.woodblock(600);
   engine.speed = engine.speed === 1 ? 2 : 1;
   btnSpeed.textContent = `${engine.speed}x`;
+  btnSpeed.classList.toggle('active', engine.speed === 2);
+  btnSpeed.setAttribute('aria-pressed', String(engine.speed === 2));
 };
+
+function syncAutoUltButton() {
+  btnAutoUlt.classList.toggle('active', engine.autoUlt);
+  btnAutoUlt.setAttribute('aria-pressed', String(engine.autoUlt));
+  btnAutoUlt.textContent = `自动开大 · ${engine.autoUlt ? '开' : '关'}`;
+}
 
 btnAutoUlt.onclick = () => {
   engine.autoUlt = !engine.autoUlt;
-  btnAutoUlt.classList.toggle('active', engine.autoUlt);
-  btnAutoUlt.textContent = `自动开大: ${engine.autoUlt ? '开' : '关'}`;
+  syncAutoUltButton();
 };
 
 btnTalisman.onclick = () => {
@@ -295,121 +457,115 @@ btnTalisman.onclick = () => {
   syncHud();
 };
 
-towerMenuClose.onclick = closeTowerMenu;
+towerMenuClose.onclick = () => setBattleSurface(null);
 
-let pausedByTowerMenu = false;
+const towerRoles = { censer: '群体减速', lantern: '攻速回怒', bell: '震退打断' };
+const flameIcon = '<svg class="hud-icon" aria-hidden="true"><use href="#icon-flame"/></svg>';
 
-function formatTowerStats(type, lv) {
-  const c = TOWER_CONFIGS[type];
-  const i = lv - 1;
-  if (type === 'thunder') return `伤害 ${c.dmg[i]} ｜ 弹射 ${c.chains[i]} 目标 ｜ 射程 ${c.range}格`;
-  if (type === 'censer') return `冻伤 ${c.dmg[i]}/次 ｜ 减速 ${Math.round(c.slow[i] * 100)}% ｜ 射程 ${c.range}格`;
-  if (type === 'lantern') return `全队攻速 +${Math.round(c.aspdBuff[i] * 100)}% ｜ 回怒 +${c.ragePerTick[i]}/4s`;
-  if (type === 'bell') return `伤害 ${c.dmg[i]} ｜ 击退 ${c.knockback[i]}格 ｜ 射程 ${c.range}格`;
-  return c.desc;
+function towerThumb(type) {
+  return `<img class="tower-thumb" src="./assets/sprites/tower_${type}.png" alt="" />`;
 }
 
-function formatTowerUpgradeDiff(type, curLv) {
-  const c = TOWER_CONFIGS[type];
-  const a = curLv - 1;
-  const b = curLv;
-  if (type === 'thunder') return `伤害 ${c.dmg[a]} → <b>${c.dmg[b]}</b> ｜ 弹射 ${c.chains[a]} → <b>${c.chains[b]} 目标</b>`;
-  if (type === 'censer') return `冻伤 ${c.dmg[a]} → <b>${c.dmg[b]}</b> ｜ 减速 ${Math.round(c.slow[a] * 100)}% → <b>${Math.round(c.slow[b] * 100)}%</b>`;
-  if (type === 'lantern') return `攻速 +${Math.round(c.aspdBuff[a] * 100)}% → <b>+${Math.round(c.aspdBuff[b] * 100)}%</b> ｜ 回怒 +${c.ragePerTick[a]} → <b>+${c.ragePerTick[b]}</b>`;
-  if (type === 'bell') return `伤害 ${c.dmg[a]} → <b>${c.dmg[b]}</b> ｜ 击退 ${c.knockback[a]} → <b>${c.knockback[b]}格</b>`;
-  return '';
+function towerStats(type, level) {
+  const cfg = TOWER_CONFIGS[type];
+  const i = level - 1;
+  if (type === 'censer') return `冻伤 ${cfg.dmg[i]} · 减速 ${Math.round(cfg.slow[i] * 100)}%`;
+  if (type === 'lantern') return `攻速 +${Math.round(cfg.aspdBuff[i] * 100)}% · 回怒 +${cfg.ragePerTick[i]}`;
+  return `伤害 ${cfg.dmg[i]} · 击退 ${cfg.knockback[i]}格`;
 }
 
-function closeTowerMenu() {
-  activeTowerSlotId = null;
-  engine.uiBusy = Boolean(dragState);
-  towerMenu.classList.add('hidden');
-  if (pausedByTowerMenu) {
-    pausedByTowerMenu = false;
-    if (engine.state === 'paused') engine.state = 'playing';
+function renderTowerBuild(tower, builtCount) {
+  towerMenuTitle.textContent = `敕建战术条 · 机关 ${builtCount}/${engine.maxTowers}`;
+  const atLimit = builtCount >= engine.maxTowers;
+  const choices = Object.values(TOWER_CONFIGS).map(cfg => {
+    const cost = engine.getTowerCost(cfg.id, 0);
+    return `
+      <button type="button" class="tower-option ${atLimit || engine.soulfire < cost ? 'unavailable' : ''}"
+        data-tower="${cfg.id}" aria-pressed="false">
+        ${towerThumb(cfg.id)}
+        <span class="tower-opt-name">${cfg.name}</span>
+        <span class="tower-opt-range" aria-label="射程 ${cfg.range} 格">${cfg.range}格</span>
+        <span class="tower-opt-desc">${towerRoles[cfg.id]}</span>
+        <span class="tower-opt-cost" aria-label="消耗 ${cost} 魂火">${flameIcon}${cost}</span>
+      </button>
+    `;
+  }).join('');
+  towerMenuBody.innerHTML = `
+    <div class="tower-options">${choices}</div>
+    <button type="button" class="tower-confirm" disabled>${atLimit ? '机关已满 · 可升级已建机关' : '选择机关预览射程'}</button>
+  `;
+
+  const confirm = towerMenuBody.querySelector('.tower-confirm');
+  const cards = towerMenuBody.querySelectorAll('[data-tower]');
+  function buildSelected() {
+    if (battleSurface !== towerMenu || activeTowerSlotId !== tower.id || !previewTowerType) return;
+    const type = previewTowerType;
+    if (engine.getBuiltTowerCount() >= engine.maxTowers || engine.soulfire < engine.getTowerCost(type, 0)) return;
+    setBattleSurface(null);
+    engine.buildOrUpgradeTower(tower.id, type);
+  }
+  for (const card of cards) {
+    card.onclick = () => {
+      const type = card.dataset.tower;
+      if (previewTowerType === type) {
+        buildSelected();
+        return;
+      }
+      previewTowerType = type;
+      for (const choice of cards) {
+        choice.setAttribute('aria-pressed', String(choice === card));
+      }
+      const cost = engine.getTowerCost(type, 0);
+      confirm.disabled = atLimit || engine.soulfire < cost;
+      const action = atLimit ? '机关已达上限' : confirm.disabled ? '魂火不足' : '确认建造';
+      confirm.innerHTML = `${flameIcon}${cost} · ${action}`;
+    };
+  }
+  confirm.onclick = buildSelected;
+}
+
+function renderTowerUpgrade(tower) {
+  const { type, level } = tower;
+  const cfg = TOWER_CONFIGS[type];
+  const maxed = level >= cfg.costs.length;
+  const cost = maxed ? 0 : engine.getTowerCost(type, level);
+  const canUpgrade = engine.soulfire >= cost;
+  towerMenuTitle.textContent = `敕建战术条 · 射程 ${cfg.range}格`;
+  towerMenuBody.innerHTML = `
+    <div class="tower-upgrade-card">
+      ${towerThumb(type)}
+      <div class="tower-current">
+        <strong>${cfg.name} Lv.${level}</strong>
+        <span>${towerStats(type, level)}</span>
+      </div>
+      <div class="tower-upgrade-diff">
+        ${maxed ? `<strong class="tower-maxed"><span class="tower-maxed-seal">满阶</span>已圆满</strong>${type === 'bell' ? '<span>震断蓄力</span>' : ''}`
+          : `<strong>Lv.${level} → Lv.${level + 1}</strong><span>${towerStats(type, level + 1)}</span>`}
+      </div>
+      ${maxed ? '' : `<button type="button" id="btn-do-upgrade" class="tower-upgrade-action" ${canUpgrade ? '' : 'disabled'}>
+        ${canUpgrade ? '升级' : '魂火不足'}<span>${flameIcon}${cost}</span>
+      </button>`}
+    </div>
+  `;
+  const upgrade = towerMenuBody.querySelector('#btn-do-upgrade');
+  if (upgrade) {
+    upgrade.onclick = () => {
+      if (activeTowerSlotId !== tower.id || engine.soulfire < engine.getTowerCost(type, tower.level)) return;
+      setBattleSurface(null);
+      engine.buildOrUpgradeTower(tower.id);
+    };
   }
 }
 
 function openTowerMenu(slotId) {
   const tower = engine.towers.find(t => t.id === slotId);
   if (!tower) return;
-  if (!tower.type && engine.getBuiltTowerCount() >= engine.maxTowers) {
-    showToast(`镇物机关已达上限（${engine.maxTowers}/${engine.maxTowers}），可点击已建机关升级`);
-    return;
-  }
-  if (engine.state === 'playing') {
-    engine.state = 'paused';
-    pausedByTowerMenu = true;
-  }
   activeTowerSlotId = slotId;
-  previewTowerType = tower.type || 'censer';
-  engine.uiBusy = true;
-  const dockTop = tower.y > WORLD.H * 0.55;
-  towerMenu.classList.toggle('dock-top', dockTop);
-  const range = tower.type
-    ? TOWER_CONFIGS[tower.type].range
-    : Math.max(...Object.values(TOWER_CONFIGS).map(cfg => cfg.range));
-  // 留出最大预览射程，切换悬停选项时抽屉保持原位。
-  const clearance = (dockTop ? tower.y : WORLD.H - tower.y) - range * WORLD.GRID;
-  towerMenu.style.setProperty('--drawer-clearance', `calc(${clearance / WORLD.H * 100}% - 8px)`);
-  towerMenuBody.innerHTML = '';
-
-  if (!tower.type) {
-    towerMenuTitle.textContent = `建造镇物机关 (${engine.getBuiltTowerCount()}/${engine.maxTowers} · 魂火 ${engine.soulfire})`;
-    for (const cfg of Object.values(TOWER_CONFIGS)) {
-      const buildCost = engine.getTowerCost(cfg.id, 0);
-      const btn = document.createElement('button');
-      btn.className = `tower-option ${previewTowerType === cfg.id ? 'previewing' : ''}`;
-      btn.disabled = engine.soulfire < buildCost;
-      btn.innerHTML = `
-        <div class="tower-opt-head">
-          <img class="tower-thumb" src="./assets/sprites/tower_${cfg.id}.png" alt="" />
-          <span class="tower-opt-name">${cfg.name}</span>
-          <span class="tower-opt-range" aria-label="射程 ${cfg.range} 格">${cfg.range}格</span>
-          <span class="tower-opt-cost">🔥${buildCost}</span>
-        </div>
-        <div class="tower-opt-desc">${cfg.desc}</div>
-      `;
-      const setPreview = () => {
-        previewTowerType = cfg.id;
-        towerMenuBody.querySelectorAll('.tower-option').forEach(el => el.classList.remove('previewing'));
-        btn.classList.add('previewing');
-      };
-      btn.onmouseenter = setPreview;
-      btn.onfocus = setPreview;
-      btn.onclick = () => {
-        if (engine.buildOrUpgradeTower(slotId, cfg.id)) {
-          sfx.woodblock(540);
-          closeTowerMenu();
-        }
-      };
-      towerMenuBody.appendChild(btn);
-    }
-  } else {
-    const cfg = TOWER_CONFIGS[tower.type];
-    towerMenuTitle.textContent = `${cfg.name} Lv.${tower.level}（射程 ${cfg.range}格）`;
-    const card = document.createElement('div');
-    card.className = 'tower-upgrade-card';
-    if (tower.level >= 3) {
-      card.innerHTML = `<div class="tower-opt-desc">已达最高等级（Lv.3）<br/>当前属性：${formatTowerStats(tower.type, 3)}</div>`;
-    } else {
-      const cost = engine.getTowerCost(tower.type, tower.level);
-      const canBuy = engine.soulfire >= cost;
-      card.innerHTML = `
-        <div class="tower-opt-desc">当前：${formatTowerStats(tower.type, tower.level)}</div>
-        <div class="tower-upgrade-diff">升级后：${formatTowerUpgradeDiff(tower.type, tower.level)}</div>
-        <button id="btn-do-upgrade" class="primary-cta" ${canBuy ? '' : 'disabled'}>
-          升级至 Lv.${tower.level + 1}（消耗 🔥${cost}）
-        </button>
-      `;
-      setTimeout(() => {
-        const upBtn = document.getElementById('btn-do-upgrade');
-        if (upBtn) upBtn.onclick = () => { if (engine.buildOrUpgradeTower(slotId)) { sfx.bell(780); closeTowerMenu(); } };
-      }, 0);
-    }
-    towerMenuBody.appendChild(card);
-  }
-  towerMenu.classList.remove('hidden');
+  previewTowerType = tower.type;
+  if (tower.type) renderTowerUpgrade(tower);
+  else renderTowerBuild(tower, engine.getBuiltTowerCount());
+  setBattleSurface(towerMenu);
+  towerMenuClose.focus({ preventScroll: true });
 }
 
 // ---------- 三选一弹窗 ----------
@@ -417,8 +573,7 @@ function renderDraftModal(draft) {
   // 强制取消一切进行中的战场拖拽与建塔浮层，杜绝误触
   dragState = null;
   engine.bulletTime = false;
-  closeTowerMenu();
-  engine.uiBusy = false;
+  setBattleSurface(null);
 
   // 短暂输入锁定（450ms），防止弹窗瞬间手指落下误选牌
   draftInputLocked = true;
@@ -445,6 +600,8 @@ function renderDraftModal(draft) {
   for (const opt of draft.options) {
     const btn = document.createElement('button');
     btn.className = `draft-card rarity-${opt.rarity}`;
+    btn.dataset.kind = opt.kind || 'upgrade';
+    btn.dataset.rarity = opt.rarity || 'blue';
     if (opt.kind === 'taboo') {
       btn.innerHTML = `
         <div class="card-top"><span class="card-name">🩸 ${opt.name}</span><span class="card-tag">${opt.tag}</span></div>
@@ -506,12 +663,15 @@ window.addEventListener('pointercancel', stopPeek);
 
 // ---------- 结算弹窗 ----------
 function renderEndModal(res) {
-  closeTowerMenu();
+  music.setScene(res.victory ? 'victory' : 'defeat');
+  setBattleSurface(null);
   draftOverlay.classList.add('hidden');
   endOverlay.classList.remove('hidden');
   const ch = getChapter(res.chapterId || activeChapterId);
   const totalWaves = res.wavesCount || ch.wavesCount || 10;
   endSeal.textContent = res.victory ? '镇煞成功' : '防线失守';
+  endSeal.classList.toggle('is-defeat', !res.victory);
+  endOverlay.querySelector('.end-card')?.classList.toggle('is-defeat', !res.victory);
   endTitle.textContent = res.victory ? `${ch.name}平定` : '阴脉枯竭';
   endDesc.textContent = res.victory
     ? `${ch.name}鬼潮已伏诛，镇魂灵脉安然无恙！`
@@ -522,6 +682,9 @@ function renderEndModal(res) {
     <div class="stat-box"><div class="stat-k">总计伤害</div><div class="stat-v">${res.totalDamage.toLocaleString()}</div></div>
     <div class="stat-box"><div class="stat-k">引魂等级</div><div class="stat-v">Lv.${res.level}</div></div>
   `;
+  if (endContrib) {
+    endContrib.innerHTML = renderContribRows(res.stats || engine.getBattleStats(), true);
+  }
   if (endSettlement) {
     if (!battleSettled) {
       battleSettled = true;
@@ -530,55 +693,242 @@ function renderEndModal(res) {
         victory: Boolean(res.victory),
         waveReached: res.wave,
         kills: res.kills,
+        seenMonsters: res.seenMonsters || [],
       });
-      endSettlement.innerHTML = metaUI.formatSettlementHtml(reward);
+      endSettlement.innerHTML = metaUI.formatSettlementHtml({
+        ...reward,
+        newBestiaryCount: metaStore.getLastNewBestiaryCount(),
+      });
       metaUI.refresh();
     }
   }
 }
 
 function showToast(msg) {
+  if (!isBattleActive() || hasBattlePanel() || battleSurface === intelBanner || battleSurface === monsterCapsule) return;
   toastBanner.textContent = msg;
-  toastBanner.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastBanner.classList.add('hidden'), 2300);
+  setBattleSurface(toastBanner);
+  surfaceTimer = setTimeout(() => setBattleSurface(null), 2300);
 }
 
-// ---------- 战场点击与拖拽（子弹时间换位） ----------
-canvas.addEventListener('pointerdown', (e) => {
+// ---------- 煞录与战场情报 ----------
+function guideTag({ label, tone }) {
+  return `<span class="guide-tag" data-tone="${tone}">${label}</span>`;
+}
+
+function heroNames(ids) {
+  return ids.map(id => HERO_CONFIGS[id].name).join('、');
+}
+
+function renderMonsterGuide() {
+  return getChapterMonsterGuide(engine.chapter.id, engine.seenMonsters).map(entry => {
+    const names = [
+      heroNames(entry.recommendHeroes),
+      entry.recommendTowers.map(id => TOWER_CONFIGS[id].name).join('、'),
+    ].filter(Boolean).join(' · ');
+    return `
+      <article class="guide-entry guide-monster" data-guide-id="${entry.id}">
+        <img src="${entry.sprite}" alt="" />
+        <div>
+          <div class="guide-entry-heading">
+            <h3>${entry.name}</h3>
+            <span class="guide-role">${entry.tag}</span>
+            <span class="guide-seen ${entry.encountered ? 'encountered' : ''}">${entry.encountered ? '已遭遇' : '未登场'}</span>
+          </div>
+          <div class="guide-tags">${entry.traits.map(guideTag).join('')}</div>
+          <p>${entry.counter}</p>
+          ${names ? `<strong class="guide-recommend">${names}</strong>` : ''}
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+function guideGroup(title, entries, summary = '') {
+  return `<section class="guide-group"><h3>${title}</h3>${summary ? `<p>${summary}</p>` : ''}${entries.join('')}</section>`;
+}
+
+function renderCounterGuide() {
+  const { bypassGroup, blockedGroup, towerCounters } = PROJECTILE_COUNTER_MATRIX;
+  const projectileRow = (row, showTip) => `
+    <div class="guide-entry">
+      <strong>${row.label}</strong> · ${heroNames(row.heroIds)}
+      ${showTip ? `<p>${row.desc}</p>` : ''}
+    </div>
+  `;
+  return guideGroup('破格挡 / 破闪避', bypassGroup.map(row => projectileRow(row, false)), bypassGroup[0].desc)
+    + guideGroup('易受阻弹道', blockedGroup.map(row => projectileRow(row, true)))
+    + guideGroup('三塔克制速查', towerCounters.map(tower => `
+      <div class="guide-entry guide-tower">${towerThumb(tower.id)}
+        <div><strong>${tower.name}</strong><p>${tower.counter}</p></div>
+      </div>`));
+}
+
+function renderStatusGuide() {
+  const { enemyTraits, chapterHazards, heroDebuffs } = STATUS_EFFECT_GLOSSARY;
+  const statusRow = entry => `
+    <article class="guide-entry" data-guide-id="${entry.id}">
+      <div class="guide-entry-heading">
+        ${guideTag({ label: entry.name, tone: entry.tone })}
+        ${entry.id === 'river_fog' && engine.riverFogActive ? guideTag({ label: '生效中', tone: 'jade' }) : ''}
+      </div>
+      <p>${entry.desc}</p><p>${entry.counter}</p>
+    </article>
+  `;
+  return guideGroup('敌方特性', enemyTraits.map(statusRow))
+    + guideGroup('章节环境', chapterHazards.map(statusRow))
+    + guideGroup('我方异常', heroDebuffs.map(statusRow));
+}
+
+const guideRenderers = { monsters: renderMonsterGuide, counters: renderCounterGuide, status: renderStatusGuide };
+
+function selectGuideTab(tab, targetId) {
+  for (const button of guideTabs) {
+    const selected = button.dataset.tab === tab;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    document.getElementById(button.getAttribute('aria-controls')).classList.toggle('hidden', !selected);
+  }
+  const body = document.getElementById(`guide-panel-${tab}`);
+  body.innerHTML = guideRenderers[tab]();
+  const target = targetId ? body.querySelector(`[data-guide-id="${targetId}"]`) : null;
+  target?.classList.add('highlighted');
+  body.scrollTop = target ? target.offsetTop - 4 : 0;
+}
+
+function openGuideDrawer(tab = 'monsters', targetId) {
+  if (!isBattleActive()) return;
+  setBattleSurface(guideDrawer);
+  selectGuideTab(tab, targetId);
+  guideClose.focus({ preventScroll: true });
+}
+
+function closeGuideDrawer() {
+  setBattleSurface(null);
+  btnGuide.focus();
+}
+
+btnGuide.onclick = () => {
+  if (battleSurface === guideDrawer) closeGuideDrawer();
+  else openGuideDrawer();
+};
+guideClose.onclick = closeGuideDrawer;
+for (const [i, button] of guideTabs.entries()) {
+  button.onclick = () => selectGuideTab(button.dataset.tab);
+  button.onkeydown = e => {
+    const next = {
+      ArrowRight: (i + 1) % guideTabs.length,
+      ArrowLeft: (i + guideTabs.length - 1) % guideTabs.length,
+      Home: 0,
+      End: guideTabs.length - 1,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    guideTabs[next].click();
+    guideTabs[next].focus();
+  };
+}
+
+function handleEncounterIntel(intel) {
   if (engine.state !== 'playing') return;
+  setBattleSurface(intelBanner);
+  if (intel.kind === 'monster' && !['boss', 'ferryman'].includes(intel.id)) sfx.cue('intel');
+  activeIntel = intel;
+  intelBanner.classList.remove('fading');
+  intelBanner.dataset.tone = intel.tone;
+  intelBanner.querySelector('img').src = intel.sprite;
+  intelCopy.innerHTML = `
+    <strong class="battle-tip-heading">${intel.title}</strong>
+    <p class="battle-tip-summary">${intel.summary}</p>
+  `;
+  surfaceTimer = setTimeout(() => {
+    intelBanner.classList.add('fading');
+    surfaceTimer = setTimeout(() => setBattleSurface(null), 250);
+  }, 3250);
+}
+
+intelDetails.onclick = () => {
+  if (activeIntel) openGuideDrawer(activeIntel.targetTab, activeIntel.targetId);
+};
+document.getElementById('intel-close').onclick = () => setBattleSurface(null);
+
+function syncMonsterCapsule() {
+  if (inspectedMonsterId === null) return;
+  const monster = engine.monsters.find(m => m.uid === inspectedMonsterId && m.hp > 0 && !m.dead);
+  const detail = describeMonsterInstance(monster);
+  if (!detail) {
+    setBattleSurface(null);
+    return;
+  }
+  monsterHp.textContent = `${Math.ceil(detail.hp)} / ${Math.ceil(detail.maxHp)}`;
+  const tags = detail.tags.map(guideTag).join('');
+  if (monsterTags.innerHTML !== tags) monsterTags.innerHTML = tags;
+}
+
+function openMonsterCapsule(monster) {
+  const entry = MONSTER_GUIDANCE_MAP[monster.type];
+  if (!entry) return;
+  setBattleSurface(monsterCapsule);
+  inspectedMonsterId = monster.uid;
+  monsterName.textContent = entry.name;
+  monsterCounter.textContent = entry.briefTip;
+  monsterGuide.onclick = () => openGuideDrawer('monsters', entry.id);
+  syncMonsterCapsule();
+  surfaceTimer = setTimeout(() => setBattleSurface(null), 5000);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!skillTreeOverlay.classList.contains('hidden')) closeSkillTreeModal();
+  else if (battleSurface === guideDrawer) closeGuideDrawer();
+  else if (battleSurface === statsPopover) statsPopClose.click();
+  else if (battleSurface) setBattleSurface(null);
+});
+
+// ---------- 战场点击与拖拽（子弹时间换位） ----------
+canvas.addEventListener('pointerdown', e => {
+  if (!isBattleActive() || !e.isPrimary || e.button !== 0 || dragState) return;
+  if (hasBattlePanel()) {
+    setBattleSurface(null);
+    return;
+  }
   const pos = toWorldPos(e.clientX, e.clientY);
 
-  // 1. 检查是否点到防御塔基
+  if (engine.state === 'playing') {
+    for (const h of engine.heroes) {
+      if (!h.dead && Math.hypot(pos.x - h.x, pos.y - h.y) <= 28) {
+        if (battleSurface === monsterCapsule) setBattleSurface(null);
+        dragState = { heroUid: h.uid, pointerId: e.pointerId, x: pos.x, y: pos.y };
+        engine.bulletTime = true;
+        engine.uiBusy = true;
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+  }
+
   for (const t of engine.towers) {
     if (Math.hypot(pos.x - t.x, pos.y - t.y) <= 26) {
       openTowerMenu(t.id);
       return;
     }
   }
-  closeTowerMenu();
 
-  // 2. 检查是否按住英雄
-  for (const h of engine.heroes) {
-    if (!h.dead && Math.hypot(pos.x - h.x, pos.y - h.y) <= 28) {
-      dragState = { heroUid: h.uid, x: pos.x, y: pos.y };
-      engine.bulletTime = true;
-      engine.uiBusy = true;
-      canvas.setPointerCapture(e.pointerId);
-      return;
-    }
-  }
+  if (engine.state !== 'playing') return;
+  const monster = engine.pickMonsterAt(pos.x, pos.y, 14);
+  if (monster) openMonsterCapsule(monster);
+  else if (battleSurface === monsterCapsule) setBattleSurface(null);
 });
 
-canvas.addEventListener('pointermove', (e) => {
-  if (!dragState) return;
+canvas.addEventListener('pointermove', e => {
+  if (dragState?.pointerId !== e.pointerId) return;
   const pos = toWorldPos(e.clientX, e.clientY);
   dragState.x = pos.x;
   dragState.y = pos.y;
 });
 
 function finishDrag(e) {
-  if (!dragState) return;
+  if (dragState?.pointerId !== e.pointerId) return;
   const pos = toWorldPos(e.clientX, e.clientY);
   let nearestSlot = null;
   let minD = 44;
@@ -589,15 +939,16 @@ function finishDrag(e) {
       nearestSlot = s;
     }
   }
-  if (nearestSlot) {
+  if (nearestSlot && e.type === 'pointerup' && engine.state === 'playing') {
     engine.swapHeroToSlot(dragState.heroUid, nearestSlot.id);
   }
   dragState = null;
   engine.bulletTime = false;
-  engine.uiBusy = activeTowerSlotId !== null;
+  syncBattlePause();
 }
 canvas.addEventListener('pointerup', finishDrag);
 canvas.addEventListener('pointercancel', finishDrag);
+canvas.addEventListener('lostpointercapture', finishDrag);
 
 // ---------- HUD 同步 ----------
 function syncHud() {
@@ -611,8 +962,14 @@ function syncHud() {
   expBarFill.style.width = `${Math.min(100, (engine.exp / need) * 100)}%`;
 
   wallHpText.textContent = `${engine.wallHp} / ${engine.wallMaxHp}`;
-  wallBarFill.style.width = `${Math.max(0, (engine.wallHp / engine.wallMaxHp) * 100)}%`;
+  const wallRatio = Math.max(0, engine.wallHp / Math.max(1, engine.wallMaxHp));
+  wallBarFill.style.width = `${wallRatio * 100}%`;
+  wallBarFill.parentElement?.classList.toggle('danger', wallRatio > 0 && wallRatio <= 0.35);
 
+  syncMonsterCapsule();
+  if (battleSurface === statsPopover) {
+    statsPopBody.innerHTML = renderContribRows(engine.getBattleStats(), false);
+  }
   // 羁绊条
   const syn = engine.getSynergies();
   synergyStrip.innerHTML = '';
@@ -647,33 +1004,7 @@ function syncHud() {
     artifactStrip.appendChild(span);
   }
 
-  // 底部大招头像栏（满怒点击放招，平时点击查看该灵将技能树）
-  ultBar.innerHTML = '';
-  for (const h of engine.heroes) {
-    const btn = document.createElement('button');
-    const ready = !h.dead && h.rage >= 100;
-    const elCfg = h.elementBullet ? ELEMENT_BULLETS[h.elementBullet] : null;
-    const skillCnt = h.skills ? h.skills.size : 0;
-    const badge = elCfg
-      ? (elCfg.iconImg ? `<img src="${elCfg.iconImg}" alt="${elCfg.name}" style="width:15px;height:15px;border-radius:3px;display:block;" />` : elCfg.icon)
-      : (skillCnt > 0 ? `🌿${skillCnt}` : '树');
-    btn.className = `ult-slot ${ready ? 'ready' : ''} ${h.dead ? 'dead' : ''}`;
-    btn.title = ready ? '点击释放大招' : '点击查看灵将技能树与属性弹道';
-    btn.innerHTML = `
-      <div class="ult-rage-bg" style="height:${Math.min(100, h.rage)}%"></div>
-      <span class="ult-badge-mini">${badge}</span>
-      <img class="ult-avatar" src="./assets/sprites/hero_${h.id}.png?v=4" alt="${h.cfg.short}" />
-      <span class="ult-tier">${h.dead ? `${Math.ceil(h.reviveTimer)}s` : `${'★'.repeat(h.tier)}${skillCnt > 0 ? `·${skillCnt}` : ''}`}</span>
-    `;
-    btn.onclick = () => {
-      if (ready && engine.castHeroUlt(h)) {
-        sfx.ultCast();
-      } else {
-        openSkillTreeModal(h);
-      }
-    };
-    ultBar.appendChild(btn);
-  }
+  syncUltSlots();
 
   // 镇魂符按钮
   const tCfg = TALISMAN_CONFIGS[engine.talismanId];
@@ -682,11 +1013,66 @@ function syncHud() {
   btnTalisman.disabled = engine.talismanCount <= 0 || engine.talismanCd > 0 || engine.state !== 'playing';
 }
 
+function syncUltSlots() {
+  for (const [hero, slot] of ultSlots) {
+    if (!engine.heroes.includes(hero)) {
+      slot.button.remove();
+      ultSlots.delete(hero);
+    }
+  }
+  for (const h of engine.heroes) {
+    if (!ultSlots.has(h)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ult-slot';
+      button.style.setProperty('--faction-color', FACTIONS[h.cfg.faction].color);
+      const projectile = HERO_PROJECTILE_PROFILES[h.id]?.label ?? '';
+      button.innerHTML = `
+        <span class="ult-rage-bg"></span>
+        <img class="ult-avatar" src="./assets/sprites/hero_${h.id}.png?v=4" alt="" />
+        <span class="ult-badge-mini">${projectile}</span>
+        <span class="ult-tier"></span>
+        <span class="ult-seal" aria-hidden="true">敕</span>
+      `;
+      button.onclick = () => {
+        if (engine.state === 'playing' && engine.castHeroUlt(h)) {
+          sfx.ultCast();
+          syncUltSlots();
+        } else {
+          openSkillTreeModal(h, button);
+        }
+      };
+      ultBar.appendChild(button);
+      ultSlots.set(h, {
+        button, projectile,
+        rage: button.querySelector('.ult-rage-bg'),
+        tier: button.querySelector('.ult-tier'),
+      });
+    }
+    const { button, projectile, rage, tier } = ultSlots.get(h);
+    const ready = !h.dead && h.rage >= 100;
+    const skillCount = h.skills?.size ?? 0;
+    const element = ELEMENT_BULLETS[h.elementBullet]?.name;
+    const action = ready && engine.state === 'playing' ? '释放大招' : '查看技能树';
+    const label = [h.cfg.name, projectile, element, action].filter(Boolean).join(' · ');
+    button.classList.toggle('ready', ready);
+    button.classList.toggle('dead', h.dead);
+    if (button.title !== label) {
+      button.title = label;
+      button.setAttribute('aria-label', label);
+    }
+    rage.style.height = `${Math.min(100, h.rage)}%`;
+    const rank = h.dead ? `${Math.ceil(h.reviveTimer)}s` : `${'★'.repeat(h.tier)}${skillCount > 0 ? `·${skillCount}` : ''}`;
+    if (tier.textContent !== rank) tier.textContent = rank;
+  }
+}
+
 // ---------- Canvas 渲染（委托给定制水墨渲染器） ----------
 function renderBattle() {
   renderer.render(ctx, engine, dragState, performance.now() / 1000, {
-    activeTowerSlotId,
+    selectedTower: activeTowerSlotId,
     previewTowerType,
+    inspectedMonsterId,
   });
 }
 

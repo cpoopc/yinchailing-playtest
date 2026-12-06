@@ -2,29 +2,50 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="theme-color" content="#171a14" />
+  <meta name="theme-color" content="#0a0b0d" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>阴差令 · 中式微恐肉鸽塔防原型</title>
   <link rel="stylesheet" href="./style.css" />
   <link rel="stylesheet" href="./meta.css" />
 </head>
 <body>
+  <svg class="hud-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-pause" viewBox="0 0 16 16"><path d="M5 3h2v10H5zM9 3h2v10H9z"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 16 16"><path d="m6 3 7 5-7 5z"/></symbol>
+    <symbol id="icon-stats" viewBox="0 0 16 16"><path d="M2.5 2.5v11h11M5.5 10.5v-3m3 3v-6m3 6v-4"/></symbol>
+    <symbol id="icon-guide" viewBox="0 0 16 16"><path d="M4 3h8v9H5a1.5 1.5 0 0 0 0 3h7M3.5 13.5v-9L5 3m1 3h4m-4 3h3"/></symbol>
+    <symbol id="icon-sound" viewBox="0 0 16 16"><path d="M2 6h3l3-3v10l-3-3H2zM10 6a3 3 0 0 1 0 4m2-6a6 6 0 0 1 0 8"/></symbol>
+    <symbol id="icon-muted" viewBox="0 0 16 16"><path d="M2 6h3l3-3v10l-3-3H2zM10.5 6l3.5 4m0-4-3.5 4"/></symbol>
+    <symbol id="icon-flame" viewBox="0 0 16 16"><path d="M8 1.5c1 4 4.5 4.3 4.5 8.1a4.5 4.5 0 1 1-9 0c0-1.5.8-3 2-4 .1 1.3.7 2 1.2 2C8 6.2 8.5 3.8 8 1.5Zm0 8c-.8 1.1-2 1.6-2 2.8a2 2 0 0 0 4 0c0-1.2-1.2-1.7-2-2.8Z"/></symbol>
+  </svg>
   <div id="app">
-    <div id="game-shell">
+    <div id="game-shell" data-chapter="ch1">
       <!-- 顶部 HUD -->
       <header id="top-hud">
         <div class="hud-row">
-          <button id="btn-pause" class="hud-btn" title="暂停/继续">⏸</button>
+          <div class="hud-left-btns">
+            <button id="btn-pause" class="hud-btn" type="button" title="手动暂停" aria-label="手动暂停" aria-pressed="false">
+              <svg class="hud-icon" aria-hidden="true"><use href="#icon-pause"/></svg>
+            </button>
+            <div class="soulfire-badge" title="局内魂火：用于建造/升级防御塔与刷新三选一">
+              <svg class="hud-icon flame-icon" aria-hidden="true"><use href="#icon-flame"/></svg>
+              <span id="soulfire-text">40</span>
+            </div>
+          </div>
           <div class="wave-badge">
             <span id="chapter-label" class="wave-label">枯井荒村</span>
             <span id="wave-text">第 1 / 10 波</span>
           </div>
-          <div class="soulfire-badge" title="局内魂火：用于建造/升级防御塔与刷新三选一">
-            <span class="flame-icon">🔥</span>
-            <span id="soulfire-text">40</span>
-          </div>
           <div class="hud-right-btns">
-            <button id="btn-mute" class="hud-btn" title="音效开关">🔊</button>
+            <button id="btn-stats" class="hud-btn" type="button" title="实时战报" aria-label="实时战报" aria-controls="stats-popover" aria-expanded="false">
+              <svg class="hud-icon" aria-hidden="true"><use href="#icon-stats"/></svg>
+            </button>
+            <button id="btn-guide" class="hud-btn" type="button" title="煞录" aria-label="煞录" aria-controls="guide-drawer" aria-expanded="false">
+              <svg class="hud-icon" aria-hidden="true"><use href="#icon-guide"/></svg>
+            </button>
+            <button id="btn-mute" class="hud-btn" type="button" title="静音" aria-label="静音" aria-pressed="false">
+              <svg class="hud-icon" aria-hidden="true"><use href="#icon-sound"/></svg>
+            </button>
             <button id="btn-speed" class="hud-btn">1x</button>
           </div>
         </div>
@@ -37,53 +58,93 @@
             <span id="exp-text">0 / 100</span>
           </div>
         </div>
-        <!-- 顶部波次栏预警/提示（不遮挡出怪口） -->
-        <div id="toast-banner" class="toast-banner hidden" role="status"></div>
       </header>
 
       <!-- 主战场 Canvas -->
       <main id="stage-wrap">
         <canvas id="battle-canvas"></canvas>
+        <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+
+        <!-- 实时伤害与贡献统计浮层 -->
+        <div id="stats-popover" class="stats-popover hidden" role="dialog" aria-label="实时战斗统计">
+          <div class="stats-pop-head">
+            <span>实时战报</span>
+            <button id="stats-pop-close" class="mini-close" aria-label="关闭战报">✕</button>
+          </div>
+          <div id="stats-pop-body" class="stats-pop-body"></div>
+        </div>
 
         <!-- 防御塔建造/升级浮层 -->
-        <div id="tower-menu" class="tower-menu hidden">
+        <div id="tower-menu" class="tower-menu hidden" role="dialog" aria-labelledby="tower-menu-title">
           <div class="tower-menu-header">
-            <span id="tower-menu-title">建造镇物塔</span>
+            <span id="tower-menu-title">敕建战术条</span>
             <button id="tower-menu-close" class="mini-close" aria-label="关闭建塔面板">✕</button>
           </div>
           <div id="tower-menu-body" class="tower-menu-body"></div>
         </div>
-      </main>
+        <section id="intel-banner" class="battle-tip intel-banner hidden" aria-label="阴司情报">
+          <img class="battle-tip-image" alt="" />
+          <div id="intel-copy" class="battle-tip-copy" role="status"></div>
+          <button id="intel-details" class="battle-tip-link" type="button">详情 ›</button>
+          <button id="intel-close" class="mini-close" type="button" aria-label="关闭情报">✕</button>
+        </section>
 
-      <!-- 镇魂灵脉血条 -->
-      <section id="wall-bar-section">
-        <div class="wall-bar-track">
-          <div id="wall-bar-fill" class="wall-bar-fill"></div>
-          <div class="wall-bar-label">
-            <span>🏮 镇魂灵脉</span>
-            <span id="wall-hp-text">1500 / 1500</span>
+        <section id="monster-capsule" class="battle-tip monster-capsule hidden" aria-label="邪祟状态">
+          <div class="battle-tip-copy">
+            <div class="battle-tip-heading"><strong id="monster-name"></strong><span id="monster-hp"></span></div>
+            <div id="monster-tags" class="guide-tags"></div>
+            <p id="monster-counter" class="battle-tip-summary"></p>
           </div>
-        </div>
-      </section>
+          <button id="monster-guide" class="battle-tip-link" type="button">煞录 ›</button>
+        </section>
 
-      <!-- 底部操作栏 -->
-      <footer id="bottom-hud">
-        <div class="bottom-top-row">
+        <section id="guide-drawer" class="guide-drawer hidden" role="dialog" aria-labelledby="guide-title">
+          <div class="guide-heading">
+            <h2 id="guide-title"><svg class="hud-icon" aria-hidden="true"><use href="#icon-guide"/></svg> 煞录</h2>
+            <button id="guide-close" class="mini-close" type="button" aria-label="关闭煞录">✕</button>
+          </div>
+          <div class="guide-tabs" role="tablist" aria-label="煞录分类">
+            <button id="guide-tab-monsters" data-tab="monsters" role="tab" aria-controls="guide-panel-monsters" aria-selected="true">本关邪祟</button>
+            <button id="guide-tab-counters" data-tab="counters" role="tab" aria-controls="guide-panel-counters" aria-selected="false" tabindex="-1">弹道与克制</button>
+            <button id="guide-tab-status" data-tab="status" role="tab" aria-controls="guide-panel-status" aria-selected="false" tabindex="-1">状态与环境</button>
+          </div>
+          <div id="guide-panel-monsters" class="guide-body" role="tabpanel" aria-labelledby="guide-tab-monsters" tabindex="0"></div>
+          <div id="guide-panel-counters" class="guide-body hidden" role="tabpanel" aria-labelledby="guide-tab-counters" tabindex="0"></div>
+          <div id="guide-panel-status" class="guide-body hidden" role="tabpanel" aria-labelledby="guide-tab-status" tabindex="0"></div>
+        </section>
+
+        <!-- 战场底部悬浮羁绊与法宝条（零操作台高度占用） -->
+        <div class="stage-chip-bar">
           <div id="synergy-strip" class="synergy-strip" title="已激活与进行中的阵营羁绊"></div>
           <div id="artifact-strip" class="artifact-strip" title="已获得法宝与禁忌符箓"></div>
         </div>
-        <div class="bottom-main-row">
-          <div id="ult-bar" class="ult-bar"></div>
-          <div class="controls-right">
-            <button id="btn-talisman" class="talisman-btn" title="释放一次性镇魂符">
-              <span class="talisman-tag">符</span>
-              <span id="talisman-name" class="talisman-name">定身符</span>
-              <span id="talisman-count" class="talisman-count">×2</span>
-            </button>
-            <button id="btn-auto-ult" class="auto-btn active">自动开大: 开</button>
+      </main>
+
+      <div class="battle-console">
+        <section id="wall-bar-section" aria-label="镇魂灵脉生命">
+          <div class="wall-bar-track">
+            <div id="wall-bar-fill" class="wall-bar-fill"></div>
+            <div class="wall-bar-label">
+              <span>镇魂灵脉</span>
+              <span id="wall-hp-text">1500 / 1500</span>
+            </div>
           </div>
-        </div>
-      </footer>
+        </section>
+
+        <footer id="bottom-hud">
+          <div class="bottom-main-row">
+            <div id="ult-bar" class="ult-bar"></div>
+            <div class="controls-right">
+              <button id="btn-talisman" class="talisman-btn" title="释放一次性镇魂符">
+                <span class="talisman-tag">符</span>
+                <span id="talisman-name" class="talisman-name">定身符</span>
+                <span id="talisman-count" class="talisman-count">×2</span>
+              </button>
+              <button id="btn-auto-ult" class="auto-btn active" aria-pressed="true">自动开大 · 开</button>
+            </div>
+          </div>
+        </footer>
+      </div>
 
       <!-- 开局准备覆盖层（由主城大厅替代作为默认入口，保留以兼容快速重开） -->
       <div id="start-overlay" class="modal-overlay hidden">
@@ -104,7 +165,8 @@
 
           <div class="setup-tips">
             • 场上最多部署 <b>3 名灵将</b> + <b>2 座镇物机关</b>，集中养成三阶主C<br />
-            • 按住英雄拖拽触发 <b>0.3× 子弹时间</b>，利用空槽灵活走位躲蓄力<br />
+            • 拖拽灵将触发 <b>0.3× 子弹时间</b>，换位拦截鬼潮或调整输出射程<br />
+            • 灵将全程在场，前排可限时阻挡。怪物伤害集中于灵脉，蓄力可用 <b>Lv.3 镇尸铜钟</b> 或 <b>定身符</b> 打断<br />
             • 击杀攒满引魂条触发三选一，小心血红<b>禁忌符箓</b>
           </div>
 
@@ -152,6 +214,7 @@
           <h2 id="end-title" class="end-title">荒村平定</h2>
           <p id="end-desc" class="end-desc">成功击退百年尸王，守住镇魂灵脉！</p>
           <div id="end-stats" class="end-stats"></div>
+          <div id="end-contrib" class="end-contrib"></div>
           <div id="end-settlement"></div>
           <button id="btn-restart" class="primary-cta">再战本关</button>
           <button id="btn-back-home" class="ghost-btn" style="width:100%;margin-top:8px;">返回主城</button>

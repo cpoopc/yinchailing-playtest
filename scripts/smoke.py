@@ -12,6 +12,32 @@ def main():
     failed_requests = []
 
     class SiteHandler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/site/":
+                super().do_GET()
+                return
+
+            index = (root / "site" / "index.html").read_text(encoding="utf-8")
+            probe = """
+            <script type="module">
+                const home = document.querySelector("#home-overlay");
+                const start = home?.querySelector('[data-action="startBattle"][data-id="ch1"]');
+                const gate = home?.querySelector('.meta-landmark[data-action="tab"][data-id="battle"]');
+                if (!start || home.hidden || !gate) throw new Error("Town controls failed to load");
+                gate.click();
+                if (!home.querySelector('#meta-drawer [data-action="selectChapter"][data-id="ch2"]')) {
+                    throw new Error("The Chapter 2 selector failed to load");
+                }
+                document.documentElement.setAttribute("data-playtest-smoke", "passed");
+            </script>
+            """
+            page = index.replace("</body>", probe + "</body>", 1).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
         def log_request(self, code="-", size="-"):
             if self.path.startswith("/site/") and code != 200:
                 failed_requests.append((self.path, code))
@@ -44,15 +70,9 @@ def main():
             thread.join()
     if failed_requests:
         raise RuntimeError(f"Game resources failed to load: {failed_requests}")
-    expected_controls = {
-        'id="home-overlay"': "the home screen",
-        'data-action="startBattle" data-id="ch1"': "the Chapter 1 start button",
-        'data-action="selectChapter" data-id="ch2"': "the Chapter 2 selector",
-    }
-    for marker, description in expected_controls.items():
-        if marker not in result.stdout:
-            raise RuntimeError(f"Game did not initialize {description}.\n{result.stderr}")
-    print("The home screen and chapter controls loaded in Chrome from a subdirectory URL.")
+    if 'data-playtest-smoke="passed"' not in result.stdout:
+        raise RuntimeError(f"The town map or chapter controls failed to initialize.\n{result.stderr}")
+    print("The town map opened its chapter drawer in Chrome from a subdirectory URL.")
 
 
 if __name__ == "__main__":

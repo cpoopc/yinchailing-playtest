@@ -4,6 +4,14 @@ import {
   BUFF_CARDS, FACTION_CARDS, TABOO_CARDS, ARTIFACT_CARDS,
 } from './config.js';
 import { getChapter, getAllMonsterConfigs } from './chapters.js';
+import { getEncounterIntel } from './combat-guidance.js';
+import {
+  HERO_PROJECTILE_PROFILES,
+  initMonsterTraitState,
+  getMonsterSpeedMult,
+  resolveMonsterHitModifiers,
+  createBattleStatsTracker,
+} from './combat-mechanics.js';
 import { sfx } from './sfx.js';
 import {
   ELEMENT_BULLETS,
@@ -16,24 +24,24 @@ const ALL_MONSTER_CONFIGS = getAllMonsterConfigs();
 
 export const WORLD = {
   W: 400,
-  H: 580,
+  H: 640,
   GRID: 64,
-  ROAD_LEFT: 112,
-  ROAD_RIGHT: 288,
-  WALL_Y: 536,
+  ROAD_LEFT: 80,
+  ROAD_RIGHT: 320,
+  WALL_Y: 598,
   TOWER_SLOTS: [
-    { id: 0, x: 72, y: 168 },
-    { id: 1, x: 328, y: 168 },
-    { id: 2, x: 72, y: 422 },
-    { id: 3, x: 328, y: 422 },
+    { id: 0, x: 46, y: 188 },
+    { id: 1, x: 354, y: 188 },
+    { id: 2, x: 46, y: 454 },
+    { id: 3, x: 354, y: 454 },
   ],
   HERO_SLOTS: [
-    { id: 0, row: 'front', x: 144, y: 416 },
-    { id: 1, row: 'front', x: 200, y: 416 },
-    { id: 2, row: 'front', x: 256, y: 416 },
-    { id: 3, row: 'back', x: 144, y: 486 },
-    { id: 4, row: 'back', x: 200, y: 486 },
-    { id: 5, row: 'back', x: 256, y: 486 },
+    { id: 0, row: 'front', x: 200, y: 474 },
+    { id: 1, row: 'front', x: 128, y: 474 },
+    { id: 2, row: 'front', x: 272, y: 474 },
+    { id: 3, row: 'back', x: 200, y: 542 },
+    { id: 4, row: 'back', x: 128, y: 542 },
+    { id: 5, row: 'back', x: 272, y: 542 },
   ],
 };
 
@@ -44,7 +52,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export class BattleEngine {
   constructor(callbacks = {}) {
-    this.cb = callbacks; // onDraft, onToast, onEnd, onHudDirty
+    this.cb = callbacks; // onDraft, onToast, onEnd, onHudDirty, onIntel
     this.reset('U01', 'S01');
   }
 
@@ -77,16 +85,19 @@ export class BattleEngine {
     this.hitStopTimer = 0;
     this.delayedActions = [];
 
-    // 第二章阴河雾潮状态
+    // 第二章阴河雾潮与渡口暗流状态
     this.riverFogActive = false;
     this.riverFogTimer = 0;
     this.riverFogCycleTimer = this.chapter.theme?.fogInterval || 26;
+    this.flankCurrentTriggered = false;
+    this.seenMonsters = new Set();
+    this.emittedIntels = new Set();
 
     // 经济与引魂条
     this.soulfire = Number.isFinite(opts.initSoulfire) ? Math.max(0, Math.round(opts.initSoulfire)) : 40;
     this.level = 1;
     this.exp = 0;
-    this.freeRefreshes = 2;
+    this.freeRefreshes = 2 + (opts.talentBonuses?.extraRefreshes || 0);
     this.maxHeroes = 3;
     this.maxTowers = 2;
     this.swapCd = 0;
@@ -94,6 +105,7 @@ export class BattleEngine {
     // 统计
     this.kills = 0;
     this.totalDamage = 0;
+    this.stats = createBattleStatsTracker();
 
     // 波次
     this.waveIndex = 0; // 0..9
@@ -115,7 +127,7 @@ export class BattleEngine {
     this.monsters = [];
     this.projectiles = [];
     this.zones = [];       // { x, y, radius, life, maxLife, kind, dps, slow, ownerId, tickTimer, freeze }
-    this.telegraphs = [];  // 精英/Boss 蓄力点名预警圈 { slotId, x, y, radius, timer, maxTimer, dmg, stun, casterUid, label }
+    this.telegraphs = [];  // 精英/Boss 轰击灵脉的蓄力预警圈
     this.dolls = [];       // paper dolls
     this.effects = [];     // visual effects (lightning, ring, seal, text)
     this.uiBusy = false;   // 建塔菜单/拖拽进行中暂缓弹三选一
@@ -184,7 +196,7 @@ export class BattleEngine {
       atkTimer: 0,
       dead: false,
       reviveTimer: 0,
-      hitCount: 0,
+      blockCount: 0,
       atkCount: 0,
       ultBuffTimer: 0,
       hasteBuffTimer: 0,
@@ -285,7 +297,7 @@ export class BattleEngine {
   }
 
   getHeroAspd(hero) {
-    let pct = 1.0 + this.getBuffStack('B02') * 0.15;
+    let pct = 1.0 + this.getBuffStack('B02') * 0.15 + this.getBuffStack('B11') * 0.08;
     if (this.hasTaboo('T04')) pct += 0.50;
     if (hero.hasteBuffTimer > 0) pct += 0.35;
     if (this.talismanBuffTimer > 0) pct += 0.40;
@@ -306,9 +318,11 @@ export class BattleEngine {
     if (paperMage && hero.cfg.faction === 'xiangxi') {
       pct += Math.min(5, this.dolls.length) * 0.10;
     }
-    // 第二章阴河雾潮 & 溺魂水鬼霜雾攻速减益（叠乘并保底 0.45 避免卡死）
+    // 第二章阴河雾潮 & 溺魂水鬼霜雾攻速减益（聚魂灯塔可驱散雾潮减益，叠乘保底 0.45）
     let envMult = 1.0;
-    if (this.riverFogActive && this.chapter.theme?.fogHeroAspdSlow > 0) {
+    const hasLantern = this.towers.some(t => t.type === 'lantern' && t.level > 0);
+    const fogCleared = Boolean(this.chapter.mechanics?.lanternClearsFog && hasLantern);
+    if (this.riverFogActive && !fogCleared && this.chapter.theme?.fogHeroAspdSlow > 0) {
       envMult *= 1 - this.chapter.theme.fogHeroAspdSlow;
     }
     const inFrostMist = this.zones.find(
@@ -322,8 +336,8 @@ export class BattleEngine {
 
   getHeroCrit(hero, target) {
     if (this.hasTaboo('T05')) return { rate: 0, dmg: 1.5 };
-    let rate = 0.05 + this.getBuffStack('B03') * 0.12;
-    let dmg = 1.5 + this.getBuffStack('B03') * 0.25;
+    let rate = 0.05 + this.getBuffStack('B03') * 0.12 + (this.metaModifiers.talentBonuses?.critRateBonus || 0);
+    let dmg = 1.5 + this.getBuffStack('B03') * 0.25 + (this.metaModifiers.heroStarPerks?.[hero.id]?.critDmgBonus || 0);
     const syn = this.getSynergies();
     if (hero.cfg.faction === 'daomen' && syn.daomen >= 3) dmg += 0.35;
     if (hero.id === 'U07') rate += syn.daomen * 0.08;
@@ -384,7 +398,12 @@ export class BattleEngine {
       this.recalcHeroStats(other, false);
     }
 
-    this.swapCd = 3.0;
+    this.swapCd = 3.0 * (this.metaModifiers.talentBonuses?.swapCdMult || 1);
+    if (this.metaModifiers.talentBonuses?.swapHasteBonus > 0) {
+      for (const h of this.heroes) {
+        if (!h.dead) h.hasteBuffTimer = Math.max(h.hasteBuffTimer, 2.5);
+      }
+    }
     this.toast('阵型已切换');
     this.emitHud();
     return true;
@@ -416,6 +435,10 @@ export class BattleEngine {
       this.soulfire -= cost;
       tower.type = typeId;
       tower.level = 1;
+      sfx.cue('build');
+      if (tower.type === 'lantern' && this.riverFogActive && this.chapter.mechanics?.lanternClearsFog) {
+        this.playWarning('lantern');
+      }
       tower.cdTimer = 0.2;
       this.spawnEffect('ring', tower.x, tower.y, { color: cfg.color, maxR: 42 });
       this.toast(`建成 ${cfg.name} Lv.1（${this.getBuiltTowerCount()}/${this.maxTowers}）`);
@@ -426,6 +449,7 @@ export class BattleEngine {
       if (this.soulfire < cost) return false;
       this.soulfire -= cost;
       tower.level += 1;
+      sfx.cue('upgrade');
       this.spawnEffect('ring', tower.x, tower.y, { color: cfg.color, maxR: 52 });
       this.toast(`${cfg.name} 升至 Lv.${tower.level}`);
     }
@@ -476,6 +500,12 @@ export class BattleEngine {
       this.talismanBuffTimer = 10;
       this.spawnEffect('seal', WORLD.W / 2, 300, { text: '聚', color: '#4de2a8' });
     }
+    const talentRage = this.metaModifiers.talentBonuses?.talismanRageGain || 0;
+    if (talentRage > 0) {
+      for (const h of this.heroes) {
+        if (!h.dead) this.addRage(h, talentRage);
+      }
+    }
     this.toast(`祭出【${cfg.name}】！`);
     this.emitHud();
     return true;
@@ -487,6 +517,7 @@ export class BattleEngine {
     const waveDef = this.waves[idx];
     this.spawnQueue = [];
     this.waveTimer = 0;
+    this.flankCurrentTriggered = false;
 
     // 每波开始 Buff
     for (const h of this.heroes) {
@@ -532,6 +563,7 @@ export class BattleEngine {
 
   spawnMonster(type, summoned = false, xOverride = null, yOverride = null) {
     const cfg = ALL_MONSTER_CONFIGS[type];
+    this.seenMonsters.add(type);
     let hpMult = 1.0 + Math.max(0, this.waveIndex - 2) * 0.09;
     if (cfg.isBoss || cfg.isElite) hpMult = 1.0;
     if (this.hasTaboo('T01')) hpMult += 0.25;
@@ -568,6 +600,10 @@ export class BattleEngine {
       boltTimer: cfg.spiritBolt ? cfg.spiritBolt.interval : 0,
       dashed: false,
       blockedBy: null,
+      blockHoldTimer: 0,
+      blockHoldMax: 0,
+      blockImmunityTimer: 0,
+      blockedHeroes: new Set(),
       bossSummonTimer: cfg.phases?.[0]?.summon?.interval ?? 10,
       specialCd: cfg.isBoss ? 5.5 : 5.0,
       enraged: false,
@@ -581,8 +617,42 @@ export class BattleEngine {
       trail: [],
       trailTick: 0,
     };
+    initMonsterTraitState(m);
     this.monsters.push(m);
+    if (cfg.isBoss && !summoned) this.playWarning('boss');
+    this.emitEncounterIntel('monster', type);
     return m;
+  }
+
+  emitEncounterIntel(kind, id) {
+    const intel = getEncounterIntel(kind, id);
+    if (!intel || this.emittedIntels.has(intel.key)) return;
+    this.emittedIntels.add(intel.key);
+    this.cb?.onIntel?.(intel);
+  }
+
+  playWarning(cue) {
+    sfx.cue(cue);
+    this.cb?.onAudioAlert?.(cue);
+  }
+
+  pickMonsterAt(wx, wy, hitPad = 14) {
+    let picked = null;
+    let bestRank = -1;
+    let bestDistance = Infinity;
+    for (const m of this.monsters) {
+      if (!(m.hp > 0) || m.dead) continue;
+      const distance = Math.hypot(m.x - wx, m.y - wy);
+      const radius = m.radius || m.cfg?.radius || 16;
+      if (!(distance <= radius + hitPad)) continue;
+      const rank = m.cfg?.isBoss ? 2 : m.cfg?.isElite ? 1 : 0;
+      if (rank > bestRank || (rank === bestRank && distance < bestDistance)) {
+        picked = m;
+        bestRank = rank;
+        bestDistance = distance;
+      }
+    }
+    return picked;
   }
 
   interruptTelegraphs(msg) {
@@ -594,22 +664,15 @@ export class BattleEngine {
     if (msg) this.toast(msg);
   }
 
-  spawnTelegraph(caster, count, dmg, label, windup = 2.5, targetRow = null) {
-    const alive = this.heroes.filter(h => !h.dead);
-    if (alive.length === 0) return;
-    // 优先点名指定排或后排脆皮，迫使玩家换位或用镇魂符打断
-    const preferRow = targetRow || 'back';
-    const sorted = [...alive].sort((a, b) => (a.row === preferRow ? -1 : 1) - (b.row === preferRow ? -1 : 1) || Math.random() - 0.5);
-    const targets = sorted.slice(0, count);
-    for (const h of targets) {
-      const slot = WORLD.HERO_SLOTS.find(s => s.id === h.slotId);
-      if (!slot) continue;
+  spawnTelegraph(caster, count, dmg, label, windup = 2.5) {
+    for (let i = 0; i < count; i++) {
+      const x = WORLD.ROAD_LEFT + (WORLD.ROAD_RIGHT - WORLD.ROAD_LEFT) * (i + 0.5) / count;
       this.telegraphs.push({
-        slotId: slot.id, x: slot.x, y: slot.y, radius: 32,
+        slotId: null, x, y: WORLD.WALL_Y - 14, radius: 32,
         timer: windup, maxTimer: windup, dmg, casterUid: caster.uid, label,
       });
     }
-    this.toast(`⚠ ${caster.cfg.name}蓄力【${label}】：换位或用符打断`);
+    this.toast(`⚠ ${caster.cfg.name}蓄力【${label}】轰击灵脉：用铜钟Lv.3或定身符打断`);
   }
 
   updateTelegraphs(dt) {
@@ -627,13 +690,10 @@ export class BattleEngine {
         this.shake = Math.max(this.shake, 7);
         this.spawnEffect('ring', tg.x, tg.y, { color: '#ff3355', maxR: 54 });
         this.spawnEffect('seal', tg.x, tg.y - 6, { text: '煞', color: '#ff3355' });
-        const victim = this.heroes.find(h => !h.dead && h.slotId === tg.slotId);
-        if (victim) {
-          this.damageHero(victim, tg.dmg, caster);
-          this.spawnEffect('text', tg.x, tg.y - 24, { text: `重创 -${tg.dmg}`, color: '#ff6b81' });
-        } else {
-          this.spawnEffect('text', tg.x, tg.y - 20, { text: '完美躲避!', color: '#52f0be' });
-        }
+        const wallDmg = Math.round(tg.dmg * 0.25);
+        this.damageWall(wallDmg);
+        this.spawnEffect('text', tg.x, tg.y - 24, { text: `灵脉受创 -${wallDmg}`, color: '#ff6b81' });
+        if (this.state === 'ended') return;
       }
     }
   }
@@ -705,7 +765,7 @@ export class BattleEngine {
       this.spawnMonster(item.type, false);
     }
 
-    // 第二章阴河雾潮定时触发
+    // 第二章阴河雾潮与渡口暗流侧翼突袭
     if (this.chapter.theme?.hasRiverFog) {
       if (this.riverFogActive) {
         this.riverFogTimer -= dt;
@@ -718,8 +778,21 @@ export class BattleEngine {
         if (this.riverFogCycleTimer <= 0) {
           this.riverFogActive = true;
           this.riverFogTimer = this.chapter.theme.fogDuration || 7;
-          this.toast('🌫 阴河雾潮涌起，灵将攻速略降');
+          this.emitEncounterIntel('hazard', 'river_fog');
+          const hasLantern = this.towers.some(t => t.type === 'lantern' && t.level > 0);
+          this.playWarning(hasLantern ? 'lantern' : 'fog');
+          this.toast(hasLantern ? '🏮 阴河雾潮涌起，聚魂灯塔已驱散迷雾！' : '🌫 阴河雾潮涌起：敌军加速、我方攻速略降');
         }
+      }
+    }
+    if (this.chapter.mechanics?.hasFlankCurrent && !this.flankCurrentTriggered && this.waveIndex >= 1 && this.waveIndex < this.waves.length - 1) {
+      const waveDur = this.waves[this.waveIndex]?.duration || 20;
+      if (this.waveTimer >= waveDur * 0.55) {
+        this.flankCurrentTriggered = true;
+        this.spawnMonster('drowned', true, WORLD.ROAD_LEFT + 18, 92);
+        this.spawnMonster('drowned', true, WORLD.ROAD_RIGHT - 18, 92);
+        this.playWarning('flank');
+        this.toast('🌊 渡口暗流涌动！左右侧翼浮尸突袭！');
       }
     }
 
@@ -728,9 +801,11 @@ export class BattleEngine {
 
     // 更新区域（孟婆汤池、瘟鬼毒圈、阴火）
     this.updateZones(dt);
+    if (this.state === 'ended') return;
 
-    // 更新精英/Boss 点名预警
+    // 更新精英/Boss 灵脉预警
     this.updateTelegraphs(dt);
+    if (this.state === 'ended') return;
 
     // 更新防御塔
     this.updateTowers(dt);
@@ -743,9 +818,11 @@ export class BattleEngine {
 
     // 更新怪物（含阻挡、移动、攻击、灼烧）
     this.updateMonsters(dt);
+    if (this.state === 'ended') return;
 
     // 更新投射物
     this.updateProjectiles(dt);
+    if (this.state === 'ended') return;
 
     // 更新特效
     for (let i = this.effects.length - 1; i >= 0; i--) {
@@ -811,19 +888,20 @@ export class BattleEngine {
     }
     // A02 镇魂铜铃
     if (this.hasArtifact('A02') && this.copperBellCd <= 0) {
-      const intruder = this.monsters.find(m => m.y >= 425 - 1.5 * WORLD.GRID);
+      const frontY = WORLD.HERO_SLOTS[0].y + 8;
+      const intruder = this.monsters.find(m => m.y >= frontY - 1.5 * WORLD.GRID);
       if (intruder) {
         this.copperBellCd = 10;
         const dur = 1.5 * (this.hasTaboo('T08') ? 2 : 1);
         for (const m of this.monsters) {
-          if (m.y >= 425 - 1.7 * WORLD.GRID) {
+          if (m.y >= frontY - 1.7 * WORLD.GRID) {
             if (!m.cfg.isBoss) {
               m.y = Math.max(40, m.y - 1.5 * WORLD.GRID);
               m.stunTimer = Math.max(m.stunTimer, dur);
             }
           }
         }
-        this.spawnEffect('ring', WORLD.W / 2, 410, { color: '#e69b50', maxR: 120 });
+        this.spawnEffect('ring', WORLD.W / 2, frontY - 12, { color: '#e69b50', maxR: 120 });
       }
     }
   }
@@ -836,11 +914,9 @@ export class BattleEngine {
       if (z.tickTimer <= 0) {
         z.tickTimer = 0.5;
         if (z.kind === 'poison') {
-          // 瘟鬼毒圈伤英雄
-          for (const h of this.heroes) {
-            if (!h.dead && dist(h, z) <= z.radius + 18) {
-              this.damageHero(h, z.dps * 0.5, null);
-            }
+          if (z.y + z.radius >= WORLD.WALL_Y - 36) {
+            this.damageWall(Math.round(z.dps * 0.5));
+            if (this.state === 'ended') return;
           }
         } else if (z.kind === 'frost_mist') {
           // 溺魂水鬼霜雾仅影响前排攻速（由 getHeroAspd 实时读取）
@@ -878,6 +954,7 @@ export class BattleEngine {
 
       if (t.type === 'lantern') {
         t.cdTimer = cfg.cd;
+        sfx.cue('lantern');
         const mult = this.metaModifiers.towerBonuses?.lantern?.effectMult || 1;
         const gain = cfg.ragePerTick[t.level - 1] * mult;
         for (const h of this.heroes) {
@@ -907,19 +984,21 @@ export class BattleEngine {
           prev = m;
         }
       } else if (t.type === 'censer') {
+        sfx.cue('censer');
         const dmg = cfg.dmg[t.level - 1] * towerMult;
         const slow = Math.min(0.75, cfg.slow[t.level - 1] * towerMult);
         for (const m of inRange) {
-          this.damageMonster(m, dmg, {});
+          this.damageMonster(m, dmg, { projKind: 'sky', isDot: true, sourceKey: 'tower:censer', sourceName: cfg.name });
           m.slowTimer = Math.max(m.slowTimer, 1.2);
           m.slowVal = Math.max(m.slowVal, slow);
         }
         this.spawnEffect('ring', t.x, t.y, { color: cfg.color, maxR: rangePx * 0.55 });
       } else if (t.type === 'bell') {
+        sfx.cue('bell');
         const dmg = cfg.dmg[t.level - 1] * towerMult;
         const kb = cfg.knockback[t.level - 1] * WORLD.GRID;
         for (const m of inRange) {
-          this.damageMonster(m, dmg, {});
+          this.damageMonster(m, dmg, { projKind: 'sky', sourceKey: 'tower:bell', sourceName: cfg.name });
           if (!m.cfg.isBoss) m.y = Math.max(30, m.y - kb);
         }
         if (t.level >= 3 && this.telegraphs.length > 0 && inRange.some(m => m.cfg.isElite || m.cfg.isBoss)) {
@@ -968,16 +1047,8 @@ export class BattleEngine {
 
   updateHeroes(dt) {
     for (const h of this.heroes) {
-      if (h.dead) {
-        h.reviveTimer -= dt;
-        if (h.reviveTimer <= 0) {
-          h.dead = false;
-          const pct = this.getBuffStack('B11') > 0 ? 0.85 : 0.60;
-          h.hp = Math.round(h.maxHp * pct);
-          this.spawnEffect('ring', h.x, h.y, { color: '#4de2a8', maxR: 36 });
-        }
-        continue;
-      }
+      h.dead = false;
+      h.reviveTimer = 0;
 
       if (h.shieldTimer > 0) {
         h.shieldTimer -= dt;
@@ -1333,12 +1404,14 @@ export class BattleEngine {
     if (hero.dead || hero.rage < 100) return false;
     hero.rage = 0;
     hero.animUlt = 1;
+    this.stats.recordUlt(hero.id, hero.cfg.name);
     sfx.ultSignature(hero.id);
     const atk = this.getHeroAtk(hero);
     const tierUltBoost = hero.tier >= 2 ? 1.25 : 1.0;
+    const starUltBoost = 1 + (this.metaModifiers.heroStarPerks?.[hero.id]?.ultDmgBonus || 0);
     const syn = this.getSynergies();
     const yinsiUltBoost = (hero.cfg.faction === 'yinsi' && this.getBuffStack('F02') > 0) ? 1.25 : 1.0;
-    const uMult = tierUltBoost * yinsiUltBoost;
+    const uMult = tierUltBoost * starUltBoost * yinsiUltBoost;
 
     if (hero.cfg.faction === 'yinsi' && this.getBuffStack('F02') > 0) {
       hero.yinsiCritTimer = 6;
@@ -1618,19 +1691,33 @@ export class BattleEngine {
 
   // ---------- 怪物更新与阻挡 ----------
   updateMonsters(dt) {
-    // 统计每个前排当前阻挡数
+    const frontHeroes = new Map(this.heroes.filter(h => h.row === 'front').map(h => [h.uid, h]));
     const blockCounts = new Map();
-    for (const h of this.heroes) if (!h.dead) blockCounts.set(h.uid, 0);
+    const blockDurationMult = 1 + 0.25 * this.getBuffStack('B11');
 
-    // 清理失效阻挡绑定
+    // 每步更新现有挡位，释放的容量可供同一帧后续怪物使用。
     for (const m of this.monsters) {
-      if (m.blockedBy) {
-        const h = this.heroes.find(x => x.uid === m.blockedBy && !x.dead);
-        if (!h || dist(m, h) > 1.35 * WORLD.GRID) {
-          m.blockedBy = null;
-        } else {
-          blockCounts.set(h.uid, (blockCounts.get(h.uid) || 0) + 1);
-        }
+      m.blockImmunityTimer = Math.max(0, m.blockImmunityTimer - dt);
+      if (m.hp <= 0 || !m.blockedBy) continue;
+
+      const blocker = frontHeroes.get(m.blockedBy);
+      const releaseRange = blocker?.id === 'U01' && blocker.shieldTimer > 0 ? 2.25 : 1.75;
+      if (!blocker || dist(m, blocker) > releaseRange * WORLD.GRID) {
+        m.blockedBy = null;
+        m.blockHoldTimer = 0;
+        continue;
+      }
+
+      // 阻挡按战斗时间计时，冻结和定身期间也只扣一次。
+      this.stats.recordTanked(blocker.id, blocker.cfg.name, m.cfg.atk * Math.min(dt, m.blockHoldTimer));
+      m.blockHoldTimer = Math.max(0, m.blockHoldTimer - dt);
+      if (m.blockHoldTimer <= 0) {
+        m.blockedHeroes.add(blocker.uid);
+        m.blockImmunityTimer = 1.6;
+        m.blockedBy = null;
+        this.spawnEffect('text', m.x, m.y - 16, { text: '突破', color: '#ecd691' });
+      } else {
+        blockCounts.set(blocker.uid, (blockCounts.get(blocker.uid) || 0) + 1);
       }
     }
 
@@ -1661,32 +1748,29 @@ export class BattleEngine {
         if (m.hp <= 0) continue;
       }
 
-      // 精英 & Boss 蓄力点名机制
+      // 精英 & Boss 蓄力轰击灵脉
       if (m.cfg.isElite && m.stunTimer <= 0) {
         m.specialCd -= dt;
         if (m.specialCd <= 0) {
           const tg = m.cfg.telegraph;
           if (tg) {
             m.specialCd = tg.cooldown || 9.0;
-            this.spawnTelegraph(m, tg.count || 1, tg.damage || 560, tg.label || '煞气重砸', tg.windup || 2.5, tg.targetRow || 'back');
+            this.spawnTelegraph(m, tg.count || 1, tg.damage || 560, tg.label || '煞气重砸', tg.windup || 2.5);
           } else {
             m.specialCd = 9.0;
             this.spawnTelegraph(m, 1, 520, '煞气重砸');
           }
         }
-        // 鬼新娘远程灵弹（未被阻挡且在射程内）
+        // 鬼新娘远程灵弹
         if (m.cfg.spiritBolt && !m.blockedBy && m.freezeTimer <= 0) {
           m.boltTimer -= dt;
-          if (m.boltTimer <= 0) {
-            const targetHero = this.heroes
-              .filter(h => !h.dead && dist(m, h) <= m.cfg.spiritBolt.range)
-              .sort((a, b) => (a.row === 'back' ? -1 : 1) - (b.row === 'back' ? -1 : 1) || dist(m, a) - dist(m, b))[0];
-            if (targetHero) {
-              m.boltTimer = m.cfg.spiritBolt.interval || 2.2;
-              this.spawnProjectile(m, targetHero, m.cfg.color, 'orb', () => {
-                this.damageHero(targetHero, m.cfg.atk * 0.75, m);
-              }, { element: 'soul', sub: true });
-            }
+          const range = Math.max(m.cfg.spiritBolt.range * 2, 220);
+          if (m.boltTimer <= 0 && WORLD.WALL_Y - m.y <= range) {
+            m.boltTimer = m.cfg.spiritBolt.interval || 2.2;
+            const target = { x: clamp(m.x, WORLD.ROAD_LEFT + 28, WORLD.ROAD_RIGHT - 28), y: WORLD.WALL_Y };
+            this.spawnProjectile(m, target, m.cfg.color, 'orb', () => {
+              this.damageWall(Math.round(m.cfg.atk * 0.6));
+            }, { element: 'soul', sub: true, fixedTarget: true });
           }
         }
       }
@@ -1698,11 +1782,13 @@ export class BattleEngine {
           const inP2 = Boolean(p2 && hpRatio <= p2.hpRatio);
           if (inP2 && !m.enraged) {
             m.enraged = true;
+            this.playWarning('bossPhase');
             this.toast(`🌊 ${m.cfg.name}唤起阴河怒潮，进入二阶段！`);
             if (p2.tideSurge && !m.tideSurgeUsed) {
               m.tideSurgeUsed = true;
               this.riverFogActive = true;
               this.riverFogTimer = Math.max(this.riverFogTimer, this.chapter.theme?.fogDuration || 7);
+              this.emitEncounterIntel('hazard', 'river_fog');
               this.shake = Math.max(this.shake, 9);
             }
           }
@@ -1723,12 +1809,13 @@ export class BattleEngine {
             m.specialCd -= dt;
             if (m.specialCd <= 0) {
               m.specialCd = tg.cooldown || (inP2 ? 7.0 : 8.0);
-              this.spawnTelegraph(m, tg.count || 1, tg.damage || 800, tg.label || '冥灯锁魂', tg.windup || 2.5, tg.targetRow || null);
+              this.spawnTelegraph(m, tg.count || 1, tg.damage || 800, tg.label || '冥灯锁魂', tg.windup || 2.5);
             }
           }
         } else {
           if (!m.enraged && m.hp <= m.maxHp * 0.5) {
             m.enraged = true;
+            this.playWarning('bossPhase');
             this.toast('🔥 百年尸王进入半血狂暴！攻速大增！');
           }
           m.bossSummonTimer -= dt;
@@ -1766,57 +1853,112 @@ export class BattleEngine {
       }
 
       // 寻找阻挡前排
-      if (!m.blockedBy) {
-        const frontHeroes = this.heroes.filter(h => !h.dead && h.row === 'front');
-        for (const h of frontHeroes) {
+      if (!m.blockedBy && m.blockImmunityTimer <= 0) {
+        for (const h of frontHeroes.values()) {
+          if (m.blockedHeroes.has(h.uid)) continue;
           const cap = h.cfg.role === 'tank' ? h.cfg.block : 2;
           const used = blockCounts.get(h.uid) || 0;
-          const interceptR = (h.shieldTimer > 0 && h.id === 'U01') ? 1.8 * WORLD.GRID : 1.1 * WORLD.GRID;
+          const interceptR = (h.shieldTimer > 0 && h.id === 'U01') ? 2.1 * WORLD.GRID : 1.45 * WORLD.GRID;
           if (used < cap && Math.abs(m.y - h.y) <= 36 && Math.abs(m.x - h.x) <= interceptR) {
             if (m.cfg.dashBack && !m.dashed) {
-              // 画皮鬼绕前排切后排
+              // 画皮鬼首次遇到前排时绕行
               m.dashed = true;
               m.y = Math.min(WORLD.WALL_Y - 35, h.y + 72);
               this.spawnEffect('text', m.x, m.y - 16, { text: '绕后!', color: '#e85d9e' });
             } else {
+              const baseHold = h.id === 'U02' ? 3.2 : h.cfg.role === 'tank' ? 2.6 : 2.0;
+              const holdSec = baseHold * blockDurationMult;
               m.blockedBy = h.uid;
+              m.blockHoldTimer = m.blockHoldMax = m.cfg.isElite || m.cfg.isBoss
+                ? Math.max(1.2, holdSec * 0.65) : holdSec;
               blockCounts.set(h.uid, used + 1);
+              this.onMonsterBlocked(h, m);
+              if (m.hp <= 0) blockCounts.set(h.uid, used);
             }
             break;
           }
         }
       }
 
-      // 若被前排阻挡 → 攻击前排
-      if (m.blockedBy) {
-        const blocker = this.heroes.find(h => h.uid === m.blockedBy && !h.dead);
-        if (blocker) {
-          m.atkTimer -= dt * (m.atkSlowTimer > 0 ? 0.75 : 1) * (m.enraged ? 1.4 : 1);
-          if (m.atkTimer <= 0) {
-            m.atkTimer = 1.1;
-            this.damageHero(blocker, m.cfg.atk, m);
-          }
-          continue;
-        } else {
-          m.blockedBy = null;
-        }
-      }
+      if (m.blockedBy) continue;
 
       // 否则向下移动至灵脉
       const globalSlow = this.getBuffStack('B17') * 0.15;
       const totalSlow = Math.min(0.70, m.slowVal + globalSlow);
       const tabooSpeed = this.hasTaboo('T01') ? 1.25 : 1.0;
-      const movePx = m.cfg.speed * WORLD.GRID * (1 - totalSlow) * tabooSpeed;
+      const hasLantern = this.towers.some(t => t.type === 'lantern' && t.level > 0);
+      const fogSpeed = (this.riverFogActive && !(this.chapter.mechanics?.lanternClearsFog && hasLantern))
+        ? (this.chapter.mechanics?.fogEnemySpeedMult || 1.0)
+        : 1.0;
+      const traitSpeed = getMonsterSpeedMult(m);
+      const movePx = m.cfg.speed * WORLD.GRID * (1 - totalSlow) * tabooSpeed * fogSpeed * traitSpeed;
 
       if (m.y < WORLD.WALL_Y - m.cfg.radius) {
         m.y += movePx * dt;
       } else {
         // 啃咬灵脉
-        m.atkTimer -= dt * (m.enraged ? 1.4 : 1);
+        m.atkTimer -= dt * (m.atkSlowTimer > 0 ? 0.75 : 1) * (m.enraged ? 1.4 : 1);
         if (m.atkTimer <= 0) {
           m.atkTimer = 1.0;
+          m.animAttack = 1;
           this.damageWall(m.cfg.atk);
+          if (this.state === 'ended') return;
         }
+      }
+    }
+  }
+
+  onMonsterBlocked(hero, monster) {
+    if (hero.id === 'U01' && this.hasSkill(hero, 'U01_T1B')) {
+      const nearby = this.monsters.filter(m => dist(hero, m) <= 130).slice(0, 2);
+      for (const m of nearby) {
+        const ang = Math.atan2(m.y - hero.y, m.x - hero.x);
+        const edgeFrom = { x: hero.x + Math.cos(ang) * 28, y: hero.y + Math.sin(ang) * 28, elementBullet: hero.elementBullet };
+        this.spawnProjectile(edgeFrom, m, '#5ef2c2', 'crane', () => {
+          m.defShred = Math.min(0.45, m.defShred + 0.15);
+          m.defShredTimer = 3;
+          this.damageMonster(m, this.getHeroAtk(hero) * 0.9, { sourceHero: hero });
+          this.spawnEffect('taunt_mark', m.x, m.y - m.cfg.radius - 10, { text: '破甲', color: '#ffd166', maxLife: 0.65 });
+        }, { element: hero.elementBullet, sub: true });
+      }
+    } else if (hero.id === 'U02' && this.hasSkill(hero, 'U02_T1B') && Math.random() < 0.35) {
+      for (const m of [...this.monsters]) {
+        if (dist(hero, m) <= 95) {
+          this.damageMonster(m, this.getHeroAtk(hero) * 1.2, { sourceHero: hero });
+          m.slowTimer = Math.max(m.slowTimer, 2);
+          m.slowVal = Math.max(m.slowVal, 0.3);
+        }
+      }
+      // 磐石反震改用六角石环，与普攻前向扇形石浪彻底区分
+      this.spawnEffect('stone_rebound_ring', hero.x, hero.y, { radius: 92, maxLife: 0.42 });
+      this.shake = Math.max(this.shake, 3);
+    }
+
+    if (monster.hp <= 0) return;
+    if (hero.id === 'U01') {
+      hero.blockCount += 1;
+      if (hero.shieldTimer > 0) {
+        const reflection = this.getHeroAtk(hero) * 0.45 + this.getHeroDef(hero) * 0.15;
+        this.damageMonster(monster, reflection * (hero.evo === 'A' ? 2 : 1), { sourceHero: hero, trueDmg: true });
+      }
+      if (hero.blockCount % 5 === 0 && !monster.cfg.isBoss) {
+        monster.stunTimer = Math.max(monster.stunTimer, 1.2 * (this.hasTaboo('T08') ? 2 : 1));
+      }
+    }
+
+    if (monster.hp <= 0) return;
+    if (this.getBuffStack('B12') > 0) {
+      this.damageMonster(monster, monster.cfg.atk * 0.35, { sourceHero: hero, trueDmg: true });
+      monster.atkSlowTimer = 3;
+    }
+
+    if (monster.hp <= 0 || monster.cfg.isBoss || hero.cfg.faction !== 'xiangxi') return;
+    const xiangxiCount = this.getSynergies().xiangxi;
+    if (xiangxiCount >= 2 && Math.random() < (xiangxiCount >= 3 ? 0.30 : 0.15)) {
+      monster.stunTimer = Math.max(monster.stunTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
+      if (this.getBuffStack('F05') > 0) {
+        hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.08);
+        this.addRage(hero, 10);
       }
     }
   }
@@ -1885,6 +2027,10 @@ export class BattleEngine {
       if (m.vulnTimer > 0) bonus += (m.vulnBonus || 0.12);
       if (m.hp / m.maxHp < 0.4) bonus += this.getBuffStack('B06') * 0.35;
       if (this.getBuffStack('B07') > 0) bonus += 0.25 + ((m.cfg.isBoss || m.cfg.isElite) ? 0.20 : 0);
+      bonus *= (this.metaModifiers.bestiaryDmgMult || 1);
+      if (m.cfg.isBoss || m.cfg.isElite) {
+        bonus *= (this.metaModifiers.talentBonuses?.bossDmgMult || 1);
+      }
       dmg *= bonus;
 
       if (opts.canCrit && opts.sourceHero) {
@@ -1916,8 +2062,37 @@ export class BattleEngine {
     }
 
     dmg = Math.max(1, Math.round(dmg));
+    const projKind = opts.projKind || (opts.sourceHero ? HERO_PROJECTILE_PROFILES[opts.sourceHero.id]?.kind : 'direct') || 'direct';
+    const traitHit = resolveMonsterHitModifiers(m, dmg, {
+      projKind,
+      trueDmg: Boolean(opts.trueDmg),
+      isUlt: Boolean(opts.isUlt),
+      isDot: Boolean(opts.isDot),
+    });
+    if (traitHit.dodged) {
+      sfx.cue('dodge');
+      this.spawnEffect('text', m.x, m.y - m.cfg.radius - 8, { text: traitHit.label || '闪避!', color: traitHit.color || '#f38bc2', maxLife: 0.65 });
+      return 0;
+    }
+    if (traitHit.label) {
+      this.spawnEffect('text', m.x + (Math.random() - 0.5) * 14, m.y - m.cfg.radius - 10, {
+        text: traitHit.label,
+        color: traitHit.color || '#d4b483',
+        maxLife: 0.65,
+      });
+    }
+    dmg = traitHit.dmg;
+
     m.hp -= dmg;
     this.totalDamage += dmg;
+
+    const srcKey = opts.sourceHero
+      ? `hero:${opts.sourceHero.id}`
+      : (opts.sourceKey || 'other');
+    const srcMeta = opts.sourceHero
+      ? { name: opts.sourceHero.cfg.name, kind: 'hero', icon: `./assets/sprites/hero_${opts.sourceHero.id}.png` }
+      : { name: opts.sourceName || (srcKey === 'talisman' ? '镇魂符' : srcKey === 'artifact' ? '稀世法宝' : '阵法/其他'), kind: srcKey.split(':')[0] };
+    this.stats.recordDamage(srcKey, dmg, srcMeta);
 
     // 受击白闪、击退回弹与打击感反馈
     m.animHit = 1;
@@ -1927,7 +2102,10 @@ export class BattleEngine {
       this.shake = Math.max(this.shake, 3.2);
       this.hitStopTimer = Math.max(this.hitStopTimer, 0.025);
     }
-    sfx.hit(isCrit);
+    if (traitHit.shellBroken) sfx.cue('shieldBreak');
+    else if (traitHit.shellHit || (traitHit.blocked && m.type === 'ferryman')) sfx.cue('shield');
+    else if (traitHit.blocked) sfx.cue('block');
+    else sfx.hit(isCrit);
 
     // 禁忌 T06 主C 吸血
     if (opts.sourceHero && this.hasTaboo('T06') && opts.sourceHero.uid === this.getTopAtkHeroUid()) {
@@ -1949,6 +2127,7 @@ export class BattleEngine {
     this.spawnEffect('hit_spark', m.x, m.y, { impact, angle: hitAngle, scale: 0.62, maxLife: 0.28 });
     this.spawnEffect('impact', m.x, m.y, { impact, seed: m.uid });
     if (m.hp <= 0) {
+      this.stats.recordKill(srcKey, srcMeta);
       this.onMonsterDeath(m, opts.sourceHero);
     }
     return dmg;
@@ -2026,9 +2205,10 @@ export class BattleEngine {
     if (!m.summoned) {
       const expTaboo = this.hasTaboo('T01') ? 1.6 : 1.0;
       const fireTaboo = this.hasTaboo('T01') ? 1.45 : 1.0;
+      const fireTalent = this.metaModifiers.talentBonuses?.soulfireMult || 1.0;
       const expMult = (1 + this.getBuffStack('B14') * 0.2 + (this.talismanBuffTimer > 0 ? 0.5 : 0)) * expTaboo;
       this.gainExp(m.cfg.exp * expMult);
-      this.soulfire += Math.round(m.cfg.fire * fireTaboo);
+      this.soulfire += Math.round(m.cfg.fire * fireTaboo * fireTalent);
     }
 
     // 精英必掉法宝
@@ -2039,113 +2219,14 @@ export class BattleEngine {
   }
 
   damageHero(hero, rawDmg, attacker) {
-    if (hero.dead) return;
-    hero.animHit = 1;
-    if (attacker) attacker.animAttack = 1;
-    // 技能树受击反击（傩面 T1B 荆棘符刺 / 石敢当 T1B 磐石反震）
-    if (hero.id === 'U01' && this.hasSkill(hero, 'U01_T1B')) {
-      const nearby = this.monsters.filter(m => dist(hero, m) <= 130).slice(0, 2);
-      for (const m of nearby) {
-        const ang = Math.atan2(m.y - hero.y, m.x - hero.x);
-        const edgeFrom = { x: hero.x + Math.cos(ang) * 28, y: hero.y + Math.sin(ang) * 28, elementBullet: hero.elementBullet };
-        this.spawnProjectile(edgeFrom, m, '#5ef2c2', 'crane', () => {
-          m.defShred = Math.min(0.45, m.defShred + 0.15);
-          m.defShredTimer = 3;
-          this.damageMonster(m, this.getHeroAtk(hero) * 0.9, { sourceHero: hero });
-          this.spawnEffect('taunt_mark', m.x, m.y - m.cfg.radius - 10, { text: '破甲', color: '#ffd166', maxLife: 0.65 });
-        }, { element: hero.elementBullet, sub: true });
-      }
-    } else if (hero.id === 'U02' && this.hasSkill(hero, 'U02_T1B') && Math.random() < 0.35) {
-      for (const m of [...this.monsters]) {
-        if (dist(hero, m) <= 95) {
-          this.damageMonster(m, this.getHeroAtk(hero) * 1.2, { sourceHero: hero });
-          m.slowTimer = Math.max(m.slowTimer, 2);
-          m.slowVal = Math.max(m.slowVal, 0.3);
-        }
-      }
-      // 磐石反震改用六角石环，与普攻前向扇形石浪彻底区分
-      this.spawnEffect('stone_rebound_ring', hero.x, hero.y, { radius: 92, maxLife: 0.42 });
-      this.shake = Math.max(this.shake, 3);
-    }
-    let dr = 0;
-    const syn = this.getSynergies();
-    if (hero.cfg.faction === 'xiangxi' && syn.xiangxi >= 2) dr += 0.15;
-    const paperMage = this.heroes.find(h => h.id === 'U05' && h.evo === 'B');
-    if (paperMage && hero.cfg.faction === 'xiangxi') dr += Math.min(5, this.dolls.length) * 0.08;
-    // 石敢当护佑身后（实际减伤时沿连线发送亮金脉冲 + 受保护后排脚下石盾纹闪光）
-    const guardian = hero.row === 'back' ? this.heroes.find(h => h.id === 'U02' && !h.dead && h.row === 'front') : null;
-    if (guardian) {
-      dr += 0.25;
-      this.spawnEffect('guard_pulse', guardian.x, guardian.y + 8, { tx: hero.x, ty: hero.y + 8, maxLife: 0.45 });
-    }
-    dr = Math.min(0.75, dr);
-
-    const def = this.getHeroDef(hero);
-    let dmg = rawDmg * (100 / (100 + def)) * (1 - dr);
-    dmg = Math.max(1, Math.round(dmg));
-
-    // 反伤与受击定身
-    if (attacker) {
-      hero.hitCount += 1;
-      if (hero.id === 'U01' && hero.shield > 0) {
-        const refl = (this.getHeroAtk(hero) * 0.45 + def * 0.15) * (hero.evo === 'A' ? 2 : 1);
-        this.damageMonster(attacker, refl, { sourceHero: hero, trueDmg: true });
-      }
-      if (hero.id === 'U01' && hero.hitCount % 5 === 0 && !attacker.cfg.isBoss) {
-        attacker.stunTimer = Math.max(attacker.stunTimer, 1.2 * (this.hasTaboo('T08') ? 2 : 1));
-      }
-      if (hero.row === 'front' && this.getBuffStack('B12') > 0) {
-        this.damageMonster(attacker, dmg * 0.35, { sourceHero: hero, trueDmg: true });
-        attacker.atkSlowTimer = 3;
-      }
-      if (hero.cfg.faction === 'xiangxi' && syn.xiangxi >= 2 && !attacker.cfg.isBoss) {
-        const prob = syn.xiangxi >= 3 ? 0.30 : 0.15;
-        if (Math.random() < prob) {
-          attacker.stunTimer = Math.max(attacker.stunTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
-          if (this.getBuffStack('F05') > 0) {
-            hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.08);
-            this.addRage(hero, 10);
-          }
-        }
-      }
-    }
-
-    // 扣护盾与血量
-    const hadShield = hero.shield > 0;
-    if (hero.shield > 0) {
-      const absorb = Math.min(hero.shield, dmg);
-      hero.shield -= absorb;
-      dmg -= absorb;
-      if (hadShield && hero.shield <= 0 && hero.id === 'U01' && hero.evo === 'A') {
-        for (const m of this.monsters) {
-          if (dist(hero, m) <= 110 && !m.cfg.isBoss) {
-            m.stunTimer = Math.max(m.stunTimer, 1.5 * (this.hasTaboo('T08') ? 2 : 1));
-          }
-        }
-      }
-    }
-    if (dmg > 0) {
-      hero.hp -= dmg;
-      this.addRage(hero, (dmg / hero.maxHp) * 80);
-    }
-
-    if (hero.hp <= 0) {
-      hero.hp = 0;
-      hero.dead = true;
-      let revive = 12;
-      if (hero.id === 'U02' && hero.evo === 'B') revive *= 0.5;
-      revive *= Math.pow(0.65, this.getBuffStack('B11'));
-      if (this.hasTaboo('T07')) {
-        revive *= 0.3;
-        this.damageWall(this.wallMaxHp * 0.04, true);
-      }
-      hero.reviveTimer = Math.max(2, revive);
-      this.toast(`${hero.cfg.name} 暂时退场，${hero.reviveTimer.toFixed(0)}秒后招魂重返`);
-    }
+    return 0;
   }
 
   damageWall(amount, fromTaboo = false) {
+    if (this.state === 'ended') return;
     const reduced = !fromTaboo && this.wallDmgReduce > 0 ? amount * (1 - this.wallDmgReduce) : amount;
+    const dangerHp = this.wallMaxHp * 0.35;
+    const wasSafe = this.wallHp > dangerHp;
     this.wallHp -= Math.round(reduced);
     this.wallFlash = 1.0;
     this.shake = Math.max(this.shake, 5);
@@ -2172,6 +2253,7 @@ export class BattleEngine {
         this.endGame(false);
       }
     }
+    if (wasSafe && this.wallHp > 0 && this.wallHp <= dangerHp) this.playWarning('danger');
     this.emitHud();
   }
 
@@ -2194,9 +2276,13 @@ export class BattleEngine {
 
   // ---------- 投射物与特效 ----------
   spawnProjectile(from, target, color, style, onHit, extra = {}) {
+    const profile = from?.id ? HERO_PROJECTILE_PROFILES[from.id] : null;
     this.projectiles.push({
       x: from.x, y: from.y, sx: from.x, sy: from.y,
       tx: target.x, ty: target.y, target, color, style: style || 'orb',
+      fixedTarget: Boolean(extra.fixedTarget),
+      projKind: extra.projKind || profile?.kind || 'direct',
+      arcHeight: extra.arcHeight ?? profile?.arcHeight ?? 0,
       element: extra.element !== undefined ? extra.element : (from.elementBullet || null),
       sub: Boolean(extra.sub),
       speed: extra.sub ? 460 : style === 'sword' ? 480 : style === 'soup' ? 340 : 420,
@@ -2208,7 +2294,7 @@ export class BattleEngine {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.age += dt;
-      if (p.target && p.target.hp > 0) {
+      if (!p.fixedTarget && p.target?.hp > 0) {
         p.tx = p.target.x;
         p.ty = p.target.y;
       }
@@ -2216,7 +2302,7 @@ export class BattleEngine {
       const dy = p.ty - p.y;
       const len = Math.hypot(dx, dy);
       if (len <= p.speed * dt + 8) {
-        if (p.onHit && p.target && p.target.hp > 0) p.onHit();
+        if (p.fixedTarget || p.target?.hp > 0) p.onHit?.();
         this.projectiles.splice(i, 1);
       } else {
         p.x += (dx / len) * p.speed * dt;
@@ -2472,6 +2558,10 @@ export class BattleEngine {
     if (this.pendingDrafts.length > 0) this.processNextDraft();
   }
 
+  getBattleStats() {
+    return this.stats.getSummary(this.time);
+  }
+
   endGame(victory) {
     this.state = 'ended';
     if (this.cb.onEnd) {
@@ -2483,6 +2573,8 @@ export class BattleEngine {
         kills: this.kills,
         totalDamage: this.totalDamage,
         level: this.level,
+        seenMonsters: [...this.seenMonsters],
+        stats: this.getBattleStats(),
       });
     }
   }
