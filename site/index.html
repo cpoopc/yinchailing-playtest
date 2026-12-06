@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="theme-color" content="#171a14" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>阴差令 · 中式微恐肉鸽塔防原型</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="game-shell">
+      <!-- 顶部 HUD -->
+      <header id="top-hud">
+        <div class="hud-row">
+          <button id="btn-pause" class="hud-btn" title="暂停/继续">⏸</button>
+          <div class="wave-badge">
+            <span class="wave-label">枯井荒村</span>
+            <span id="wave-text">第 1 / 10 波</span>
+          </div>
+          <div class="soulfire-badge" title="局内魂火：用于建造/升级防御塔与刷新三选一">
+            <span class="flame-icon">🔥</span>
+            <span id="soulfire-text">40</span>
+          </div>
+          <div class="hud-right-btns">
+            <button id="btn-mute" class="hud-btn" title="音效开关">🔊</button>
+            <button id="btn-speed" class="hud-btn">1x</button>
+          </div>
+        </div>
+        <div class="exp-bar-wrap">
+          <div class="exp-bar-track">
+            <div id="exp-bar-fill" class="exp-bar-fill"></div>
+          </div>
+          <div class="exp-bar-meta">
+            <span id="level-text">引魂 Lv.1</span>
+            <span id="exp-text">0 / 100</span>
+          </div>
+        </div>
+        <!-- 顶部波次栏预警/提示（不遮挡出怪口） -->
+        <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+      </header>
+
+      <!-- 主战场 Canvas -->
+      <main id="stage-wrap">
+        <canvas id="battle-canvas"></canvas>
+
+        <!-- 防御塔建造/升级浮层 -->
+        <div id="tower-menu" class="tower-menu hidden">
+          <div class="tower-menu-header">
+            <span id="tower-menu-title">建造镇物塔</span>
+            <button id="tower-menu-close" class="mini-close" aria-label="关闭建塔面板">✕</button>
+          </div>
+          <div id="tower-menu-body" class="tower-menu-body"></div>
+        </div>
+      </main>
+
+      <!-- 镇魂灵脉血条 -->
+      <section id="wall-bar-section">
+        <div class="wall-bar-track">
+          <div id="wall-bar-fill" class="wall-bar-fill"></div>
+          <div class="wall-bar-label">
+            <span>🏮 镇魂灵脉</span>
+            <span id="wall-hp-text">1500 / 1500</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 底部操作栏 -->
+      <footer id="bottom-hud">
+        <div class="bottom-top-row">
+          <div id="synergy-strip" class="synergy-strip" title="已激活与进行中的阵营羁绊"></div>
+          <div id="artifact-strip" class="artifact-strip" title="已获得法宝与禁忌符箓"></div>
+        </div>
+        <div class="bottom-main-row">
+          <div id="ult-bar" class="ult-bar"></div>
+          <div class="controls-right">
+            <button id="btn-talisman" class="talisman-btn" title="释放一次性镇魂符">
+              <span class="talisman-tag">符</span>
+              <span id="talisman-name" class="talisman-name">定身符</span>
+              <span id="talisman-count" class="talisman-count">×2</span>
+            </button>
+            <button id="btn-auto-ult" class="auto-btn active">自动开大: 开</button>
+          </div>
+        </div>
+      </footer>
+
+      <!-- 开局准备覆盖层 -->
+      <div id="start-overlay" class="modal-overlay">
+        <div class="start-card">
+          <div class="title-seal">敕令</div>
+          <h1 class="game-title">阴差令</h1>
+          <p class="game-subtitle">第一章 · 枯井荒村</p>
+
+          <div class="setup-block">
+            <div class="setup-label">选择开局队长（自带入场）</div>
+            <div id="captain-picker" class="picker-grid"></div>
+          </div>
+
+          <div class="setup-block">
+            <div class="setup-label">选择携带镇魂符（任选一种，每局可使用 2 次）</div>
+            <div id="talisman-picker" class="picker-grid"></div>
+          </div>
+
+          <div class="setup-tips">
+            • 场上最多部署 <b>3 名灵将</b> + <b>2 座镇物机关</b>，集中养成三阶主C<br />
+            • 按住英雄拖拽触发 <b>0.3× 子弹时间</b>，利用空槽灵活走位躲蓄力<br />
+            • 击杀攒满引魂条触发三选一，小心血红<b>禁忌符箓</b>
+          </div>
+
+          <button id="btn-start-game" class="primary-cta">点香起坛 · 开始镇煞</button>
+        </div>
+      </div>
+
+      <!-- 三选一 / 法宝选择 弹窗 -->
+      <div id="draft-overlay" class="modal-overlay hidden">
+        <div id="draft-panel" class="draft-panel">
+          <div class="draft-header">
+            <div id="draft-title" class="draft-title">请神抉择 · 三选一</div>
+            <div id="draft-subtitle" class="draft-subtitle">选择一张符箓强化本局防线</div>
+          </div>
+          <div id="draft-cards" class="draft-cards"></div>
+          <div class="draft-footer">
+            <button id="btn-peek" class="ghost-btn">👁 按住透视战场</button>
+            <button id="btn-refresh" class="refresh-btn">🔄 刷新 (免费 2 次)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 灵将技能树检视弹窗 -->
+      <div id="skill-tree-overlay" class="modal-overlay hidden">
+        <div class="skill-tree-card">
+          <div class="skill-tree-header">
+            <div class="skill-tree-hero-meta">
+              <img id="st-hero-img" class="draft-thumb" src="" alt="" />
+              <div>
+                <div id="st-hero-name" class="skill-tree-title">灵将技能树</div>
+                <div id="st-hero-elem" class="skill-tree-sub">未装配属性弹道</div>
+              </div>
+            </div>
+            <button id="st-close" class="mini-close">✕</button>
+          </div>
+          <div id="st-nodes" class="skill-tree-body"></div>
+          <div class="skill-tree-tip">升级三选一中点亮前置节点，即可逐层解锁 T2 机制与 T3 终极奥义</div>
+        </div>
+      </div>
+
+      <!-- 结算弹窗 -->
+      <div id="end-overlay" class="modal-overlay hidden">
+        <div class="end-card">
+          <div id="end-seal" class="title-seal">镇煞</div>
+          <h2 id="end-title" class="end-title">荒村平定</h2>
+          <p id="end-desc" class="end-desc">成功击退百年尸王，守住镇魂灵脉！</p>
+          <div id="end-stats" class="end-stats"></div>
+          <button id="btn-restart" class="primary-cta">再入荒村 · 重新挑战</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
