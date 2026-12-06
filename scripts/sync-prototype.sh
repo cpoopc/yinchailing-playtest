@@ -21,6 +21,7 @@ rsync -r --delete --delete-excluded \
   --exclude='/js/dev.js' \
   --include='/index.html' \
   --include='/style.css' \
+  --include='/meta.css' \
   --include='/js/' \
   --include='/js/*.js' \
   --include='/assets/***' \

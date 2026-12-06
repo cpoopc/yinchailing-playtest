@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>阴差令 · 中式微恐肉鸽塔防原型</title>
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./meta.css" />
 </head>
 <body>
   <div id="app">
@@ -15,7 +16,7 @@
         <div class="hud-row">
           <button id="btn-pause" class="hud-btn" title="暂停/继续">⏸</button>
           <div class="wave-badge">
-            <span class="wave-label">枯井荒村</span>
+            <span id="chapter-label" class="wave-label">枯井荒村</span>
             <span id="wave-text">第 1 / 10 波</span>
           </div>
           <div class="soulfire-badge" title="局内魂火：用于建造/升级防御塔与刷新三选一">
@@ -84,8 +85,8 @@
         </div>
       </footer>
 
-      <!-- 开局准备覆盖层 -->
-      <div id="start-overlay" class="modal-overlay">
+      <!-- 开局准备覆盖层（由主城大厅替代作为默认入口，保留以兼容快速重开） -->
+      <div id="start-overlay" class="modal-overlay hidden">
         <div class="start-card">
           <div class="title-seal">敕令</div>
           <h1 class="game-title">阴差令</h1>
@@ -151,7 +152,9 @@
           <h2 id="end-title" class="end-title">荒村平定</h2>
           <p id="end-desc" class="end-desc">成功击退百年尸王，守住镇魂灵脉！</p>
           <div id="end-stats" class="end-stats"></div>
-          <button id="btn-restart" class="primary-cta">再入荒村 · 重新挑战</button>
+          <div id="end-settlement"></div>
+          <button id="btn-restart" class="primary-cta">再战本关</button>
+          <button id="btn-back-home" class="ghost-btn" style="width:100%;margin-top:8px;">返回主城</button>
         </div>
       </div>
     </div>

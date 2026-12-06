@@ -44,9 +44,15 @@ def main():
             thread.join()
     if failed_requests:
         raise RuntimeError(f"Game resources failed to load: {failed_requests}")
-    if 'class="pick-opt pick-opt-with-img' not in result.stdout:
-        raise RuntimeError(f"Game did not initialize the captain picker.\n{result.stderr}")
-    print("Game initialized in Chrome from a subdirectory URL.")
+    expected_controls = {
+        'id="home-overlay"': "the home screen",
+        'data-action="startBattle" data-id="ch1"': "the Chapter 1 start button",
+        'data-action="selectChapter" data-id="ch2"': "the Chapter 2 selector",
+    }
+    for marker, description in expected_controls.items():
+        if marker not in result.stdout:
+            raise RuntimeError(f"Game did not initialize {description}.\n{result.stderr}")
+    print("The home screen and chapter controls loaded in Chrome from a subdirectory URL.")
 
 
 if __name__ == "__main__":

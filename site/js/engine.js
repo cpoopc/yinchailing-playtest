@@ -3,6 +3,7 @@ import {
   MONSTER_CONFIGS, EXP_THRESHOLDS, WAVES,
   BUFF_CARDS, FACTION_CARDS, TABOO_CARDS, ARTIFACT_CARDS,
 } from './config.js';
+import { getChapter, getAllMonsterConfigs } from './chapters.js';
 import { sfx } from './sfx.js';
 import {
   ELEMENT_BULLETS,
@@ -10,6 +11,8 @@ import {
   getSkillNodeById,
   getHeroSkillTree,
 } from './skill-tree.js';
+
+const ALL_MONSTER_CONFIGS = getAllMonsterConfigs();
 
 export const WORLD = {
   W: 400,
@@ -45,8 +48,18 @@ export class BattleEngine {
     this.reset('U01', 'S01');
   }
 
-  reset(captainId = 'U01', talismanId = 'S01') {
+  reset(captainId = 'U01', talismanId = 'S01', options = {}) {
     uidCounter = 1;
+    const opts = options || {};
+    this.chapter = getChapter(opts.chapterId || 'ch1');
+    this.chapterId = this.chapter.id;
+    this.waves = this.chapter.waves || WAVES;
+    this.expThresholds = this.chapter.expThresholds || EXP_THRESHOLDS;
+    this.metaModifiers = opts;
+    this.squadIds = Array.isArray(opts.squadIds) && opts.squadIds.length > 0
+      ? [...new Set(opts.squadIds.filter(id => Object.hasOwn(HERO_CONFIGS, id)))]
+      : null;
+
     this.state = 'idle'; // idle | playing | paused | draft | ended
     this.speed = 1;
     this.bulletTime = false;
@@ -54,8 +67,9 @@ export class BattleEngine {
     this.time = 0;
 
     // 灵脉
-    this.wallMaxHp = 1500;
-    this.wallHp = 1500;
+    this.wallMaxHp = Number.isFinite(opts.wallMaxHp) && opts.wallMaxHp > 0 ? Math.round(opts.wallMaxHp) : 1500;
+    this.wallHp = this.wallMaxHp;
+    this.wallDmgReduce = Number.isFinite(opts.wallDmgReduce) ? Math.max(0, Math.min(0.5, opts.wallDmgReduce)) : 0;
     this.wallNoHeal = false;
     this.wallReviveUsed = false;
     this.wallFlash = 0;
@@ -63,8 +77,13 @@ export class BattleEngine {
     this.hitStopTimer = 0;
     this.delayedActions = [];
 
+    // 第二章阴河雾潮状态
+    this.riverFogActive = false;
+    this.riverFogTimer = 0;
+    this.riverFogCycleTimer = this.chapter.theme?.fogInterval || 26;
+
     // 经济与引魂条
-    this.soulfire = 40;
+    this.soulfire = Number.isFinite(opts.initSoulfire) ? Math.max(0, Math.round(opts.initSoulfire)) : 40;
     this.level = 1;
     this.exp = 0;
     this.freeRefreshes = 2;
@@ -120,8 +139,10 @@ export class BattleEngine {
 
   startGame() {
     this.state = 'playing';
-    this.queueDraft('start');
-    this.processNextDraft();
+    if (this.rollDraftOptions('start').length > 0) {
+      this.queueDraft('start');
+      this.processNextDraft();
+    }
     this.prepareWave(0);
     this.emitHud();
   }
@@ -159,7 +180,7 @@ export class BattleEngine {
       hp: cfg.hp,
       shield: 0,
       shieldTimer: 0,
-      rage: 0,
+      rage: this.metaModifiers.heroBonuses?.[heroId]?.initRage || 0,
       atkTimer: 0,
       dead: false,
       reviveTimer: 0,
@@ -236,14 +257,16 @@ export class BattleEngine {
   recalcHeroStats(hero, healRatio = false) {
     const ratio = hero.maxHp > 0 ? hero.hp / hero.maxHp : 1;
     const mult = this.getTierMult(hero.tier);
+    const metaHpMult = this.metaModifiers.heroBonuses?.[hero.id]?.hpMult || 1;
     const frontHpBonus = hero.row === 'front' ? this.getBuffStack('B08') * 0.2 : 0;
-    hero.maxHp = Math.round(hero.cfg.hp * mult * (1 + frontHpBonus));
+    hero.maxHp = Math.round(hero.cfg.hp * metaHpMult * mult * (1 + frontHpBonus));
     if (healRatio) hero.hp = Math.min(hero.maxHp, Math.round(hero.maxHp * Math.max(ratio, 0.8)));
     else hero.hp = Math.min(hero.maxHp, hero.hp);
   }
 
   getHeroAtk(hero) {
     const mult = this.getTierMult(hero.tier);
+    const metaAtkMult = this.metaModifiers.heroBonuses?.[hero.id]?.atkMult || 1;
     let pct = 1.0 + this.getBuffStack('B01') * 0.12;
     if (this.hasTaboo('T02')) pct += 0.55;
     if (hero.hasteBuffTimer > 0) pct += 0.20;
@@ -253,11 +276,12 @@ export class BattleEngine {
       if (hero.uid === this.getTopAtkHeroUid()) pct += 0.80;
       else pct -= 0.30;
     }
-    return Math.max(10, hero.cfg.atk * mult * pct);
+    return Math.max(10, hero.cfg.atk * metaAtkMult * mult * pct);
   }
 
   getHeroDef(hero) {
-    return hero.cfg.def + (hero.row === 'front' ? this.getBuffStack('B08') * 15 : 0);
+    const metaDefMult = this.metaModifiers.heroBonuses?.[hero.id]?.defMult || 1;
+    return hero.cfg.def * metaDefMult + (hero.row === 'front' ? this.getBuffStack('B08') * 15 : 0);
   }
 
   getHeroAspd(hero) {
@@ -266,9 +290,10 @@ export class BattleEngine {
     if (hero.hasteBuffTimer > 0) pct += 0.35;
     if (this.talismanBuffTimer > 0) pct += 0.40;
     // 聚魂灯塔光环
+    const lanternMult = this.metaModifiers.towerBonuses?.lantern?.effectMult || 1;
     for (const t of this.towers) {
       if (t.type === 'lantern' && t.level > 0) {
-        pct += TOWER_CONFIGS.lantern.aspdBuff[t.level - 1];
+        pct += TOWER_CONFIGS.lantern.aspdBuff[t.level - 1] * lanternMult;
       }
     }
     // 火狐仙被动：场上灼烧怪加成
@@ -281,7 +306,18 @@ export class BattleEngine {
     if (paperMage && hero.cfg.faction === 'xiangxi') {
       pct += Math.min(5, this.dolls.length) * 0.10;
     }
-    return hero.cfg.aspd * Math.min(3.0, pct);
+    // 第二章阴河雾潮 & 溺魂水鬼霜雾攻速减益（叠乘并保底 0.45 避免卡死）
+    let envMult = 1.0;
+    if (this.riverFogActive && this.chapter.theme?.fogHeroAspdSlow > 0) {
+      envMult *= 1 - this.chapter.theme.fogHeroAspdSlow;
+    }
+    const inFrostMist = this.zones.find(
+      z => z.kind === 'frost_mist' && (!z.targetRow || hero.row === z.targetRow) && dist(hero, z) <= z.radius + 18,
+    );
+    if (inFrostMist) {
+      envMult *= 1 - (inFrostMist.heroAspdSlow || 0.25);
+    }
+    return hero.cfg.aspd * Math.min(3.0, pct) * Math.max(0.45, envMult);
   }
 
   getHeroCrit(hero, target) {
@@ -359,6 +395,13 @@ export class BattleEngine {
     return this.towers.filter(t => Boolean(t.type)).length;
   }
 
+  getTowerCost(typeId, levelIndex) {
+    const cfg = TOWER_CONFIGS[typeId];
+    if (!cfg || !Number.isFinite(cfg.costs[levelIndex])) return 9999;
+    const costMult = this.metaModifiers.towerBonuses?.[typeId]?.costMult || 1;
+    return Math.max(1, Math.round(cfg.costs[levelIndex] * costMult));
+  }
+
   buildOrUpgradeTower(slotId, typeId) {
     const tower = this.towers.find(t => t.id === slotId);
     if (!tower) return false;
@@ -368,8 +411,9 @@ export class BattleEngine {
         return false;
       }
       const cfg = TOWER_CONFIGS[typeId];
-      if (!cfg || this.soulfire < cfg.costs[0]) return false;
-      this.soulfire -= cfg.costs[0];
+      const cost = this.getTowerCost(typeId, 0);
+      if (!cfg || this.soulfire < cost) return false;
+      this.soulfire -= cost;
       tower.type = typeId;
       tower.level = 1;
       tower.cdTimer = 0.2;
@@ -378,7 +422,7 @@ export class BattleEngine {
     } else {
       const cfg = TOWER_CONFIGS[tower.type];
       if (tower.level >= 3) return false;
-      const cost = cfg.costs[tower.level];
+      const cost = this.getTowerCost(tower.type, tower.level);
       if (this.soulfire < cost) return false;
       this.soulfire -= cost;
       tower.level += 1;
@@ -440,7 +484,7 @@ export class BattleEngine {
   // ---------- 波次管理 ----------
   prepareWave(idx) {
     this.waveIndex = idx;
-    const waveDef = WAVES[idx];
+    const waveDef = this.waves[idx];
     this.spawnQueue = [];
     this.waveTimer = 0;
 
@@ -462,8 +506,10 @@ export class BattleEngine {
     }
     // 稍微打乱顺序，但 Boss / 精英放在前半段压迫感强
     list.sort((a, b) => {
-      if (a === 'boss' || a === 'elite') return -1;
-      if (b === 'boss' || b === 'elite') return 1;
+      const aPri = ALL_MONSTER_CONFIGS[a]?.isBoss || ALL_MONSTER_CONFIGS[a]?.isElite;
+      const bPri = ALL_MONSTER_CONFIGS[b]?.isBoss || ALL_MONSTER_CONFIGS[b]?.isElite;
+      if (aPri && !bPri) return -1;
+      if (bPri && !aPri) return 1;
       return Math.random() - 0.5;
     });
     const interval = waveDef.duration / Math.max(1, list.length);
@@ -471,11 +517,13 @@ export class BattleEngine {
       this.spawnQueue.push({ time: i * interval + 0.5, type });
     });
 
-    if (idx === 9) {
-      this.toast('⚠️ 关底 Boss【百年尸王】率领尸潮压境！');
+    const bossType = waveDef.spawns.find(s => ALL_MONSTER_CONFIGS[s.type]?.isBoss)?.type;
+    const eliteType = waveDef.spawns.find(s => ALL_MONSTER_CONFIGS[s.type]?.isElite)?.type;
+    if (bossType) {
+      this.toast(`⚠️ 关底 Boss【${ALL_MONSTER_CONFIGS[bossType].name}】率领鬼潮压境！`);
       this.shake = 10;
-    } else if (idx === 4) {
-      this.toast('⚠️ 精英【千年煞尸】来袭，击杀必掉法宝！');
+    } else if (eliteType) {
+      this.toast(`⚠️ 精英【${ALL_MONSTER_CONFIGS[eliteType].name}】来袭，击杀必掉法宝！`);
     } else {
       this.toast(`第 ${idx + 1} 波鬼潮逼近！`);
     }
@@ -483,7 +531,7 @@ export class BattleEngine {
   }
 
   spawnMonster(type, summoned = false, xOverride = null, yOverride = null) {
-    const cfg = MONSTER_CONFIGS[type];
+    const cfg = ALL_MONSTER_CONFIGS[type];
     let hpMult = 1.0 + Math.max(0, this.waveIndex - 2) * 0.09;
     if (cfg.isBoss || cfg.isElite) hpMult = 1.0;
     if (this.hasTaboo('T01')) hpMult += 0.25;
@@ -517,11 +565,13 @@ export class BattleEngine {
       fearTimer: 0,
       atkSlowTimer: 0,
       atkTimer: 0.6,
+      boltTimer: cfg.spiritBolt ? cfg.spiritBolt.interval : 0,
       dashed: false,
       blockedBy: null,
-      bossSummonTimer: 10,
+      bossSummonTimer: cfg.phases?.[0]?.summon?.interval ?? 10,
       specialCd: cfg.isBoss ? 5.5 : 5.0,
       enraged: false,
+      tideSurgeUsed: false,
       stayInPoolTime: 0,
       animHit: 0,
       animRecoilX: 0,
@@ -544,21 +594,22 @@ export class BattleEngine {
     if (msg) this.toast(msg);
   }
 
-  spawnTelegraph(caster, count, dmg, label) {
+  spawnTelegraph(caster, count, dmg, label, windup = 2.5, targetRow = null) {
     const alive = this.heroes.filter(h => !h.dead);
     if (alive.length === 0) return;
-    // 优先点名后排脆皮，迫使玩家换位或用镇魂符打断
-    const sorted = [...alive].sort((a, b) => (a.row === 'back' ? -1 : 1) - (b.row === 'back' ? -1 : 1) || Math.random() - 0.5);
+    // 优先点名指定排或后排脆皮，迫使玩家换位或用镇魂符打断
+    const preferRow = targetRow || 'back';
+    const sorted = [...alive].sort((a, b) => (a.row === preferRow ? -1 : 1) - (b.row === preferRow ? -1 : 1) || Math.random() - 0.5);
     const targets = sorted.slice(0, count);
     for (const h of targets) {
       const slot = WORLD.HERO_SLOTS.find(s => s.id === h.slotId);
       if (!slot) continue;
       this.telegraphs.push({
         slotId: slot.id, x: slot.x, y: slot.y, radius: 32,
-        timer: 2.5, maxTimer: 2.5, dmg, casterUid: caster.uid, label,
+        timer: windup, maxTimer: windup, dmg, casterUid: caster.uid, label,
       });
     }
-    this.toast(`⚠ ${caster.cfg.name}蓄力：换位或用符打断`);
+    this.toast(`⚠ ${caster.cfg.name}蓄力【${label}】：换位或用符打断`);
   }
 
   updateTelegraphs(dt) {
@@ -654,6 +705,24 @@ export class BattleEngine {
       this.spawnMonster(item.type, false);
     }
 
+    // 第二章阴河雾潮定时触发
+    if (this.chapter.theme?.hasRiverFog) {
+      if (this.riverFogActive) {
+        this.riverFogTimer -= dt;
+        if (this.riverFogTimer <= 0) {
+          this.riverFogActive = false;
+          this.riverFogCycleTimer = this.chapter.theme.fogInterval || 26;
+        }
+      } else {
+        this.riverFogCycleTimer -= dt;
+        if (this.riverFogCycleTimer <= 0) {
+          this.riverFogActive = true;
+          this.riverFogTimer = this.chapter.theme.fogDuration || 7;
+          this.toast('🌫 阴河雾潮涌起，灵将攻速略降');
+        }
+      }
+    }
+
     // 全局定时 Buff & 法宝
     this.updateGlobalPassives(dt);
 
@@ -695,7 +764,7 @@ export class BattleEngine {
       const zhongkui = this.heroes.find(h => h.id === 'U07' && h.evo === 'B');
       if (zhongkui && zhongkui.zhongkuiStacks < 5) zhongkui.zhongkuiStacks += 1;
 
-      if (this.waveIndex + 1 >= WAVES.length) {
+      if (this.waveIndex + 1 >= this.waves.length) {
         this.endGame(true);
         return;
       }
@@ -773,6 +842,8 @@ export class BattleEngine {
               this.damageHero(h, z.dps * 0.5, null);
             }
           }
+        } else if (z.kind === 'frost_mist') {
+          // 溺魂水鬼霜雾仅影响前排攻速（由 getHeroAspd 实时读取）
         } else {
           // 我方汤池/冥火伤怪
           for (const m of [...this.monsters]) {
@@ -807,7 +878,8 @@ export class BattleEngine {
 
       if (t.type === 'lantern') {
         t.cdTimer = cfg.cd;
-        const gain = cfg.ragePerTick[t.level - 1];
+        const mult = this.metaModifiers.towerBonuses?.lantern?.effectMult || 1;
+        const gain = cfg.ragePerTick[t.level - 1] * mult;
         for (const h of this.heroes) {
           if (!h.dead) this.addRage(h, gain);
         }
@@ -821,8 +893,9 @@ export class BattleEngine {
       inRange.sort((a, b) => b.y - a.y);
 
       t.cdTimer = cfg.cd;
+      const towerMult = this.metaModifiers.towerBonuses?.[t.type]?.effectMult || 1;
       if (t.type === 'thunder') {
-        const dmg = cfg.dmg[t.level - 1];
+        const dmg = cfg.dmg[t.level - 1] * towerMult;
         const chains = cfg.chains[t.level - 1];
         let prev = t;
         for (let i = 0; i < Math.min(chains, inRange.length); i++) {
@@ -834,8 +907,8 @@ export class BattleEngine {
           prev = m;
         }
       } else if (t.type === 'censer') {
-        const dmg = cfg.dmg[t.level - 1];
-        const slow = cfg.slow[t.level - 1];
+        const dmg = cfg.dmg[t.level - 1] * towerMult;
+        const slow = Math.min(0.75, cfg.slow[t.level - 1] * towerMult);
         for (const m of inRange) {
           this.damageMonster(m, dmg, {});
           m.slowTimer = Math.max(m.slowTimer, 1.2);
@@ -843,7 +916,7 @@ export class BattleEngine {
         }
         this.spawnEffect('ring', t.x, t.y, { color: cfg.color, maxR: rangePx * 0.55 });
       } else if (t.type === 'bell') {
-        const dmg = cfg.dmg[t.level - 1];
+        const dmg = cfg.dmg[t.level - 1] * towerMult;
         const kb = cfg.knockback[t.level - 1] * WORLD.GRID;
         for (const m of inRange) {
           this.damageMonster(m, dmg, {});
@@ -1592,27 +1665,85 @@ export class BattleEngine {
       if (m.cfg.isElite && m.stunTimer <= 0) {
         m.specialCd -= dt;
         if (m.specialCd <= 0) {
-          m.specialCd = 9.0;
-          this.spawnTelegraph(m, 1, 520, '煞气重砸');
+          const tg = m.cfg.telegraph;
+          if (tg) {
+            m.specialCd = tg.cooldown || 9.0;
+            this.spawnTelegraph(m, tg.count || 1, tg.damage || 560, tg.label || '煞气重砸', tg.windup || 2.5, tg.targetRow || 'back');
+          } else {
+            m.specialCd = 9.0;
+            this.spawnTelegraph(m, 1, 520, '煞气重砸');
+          }
+        }
+        // 鬼新娘远程灵弹（未被阻挡且在射程内）
+        if (m.cfg.spiritBolt && !m.blockedBy && m.freezeTimer <= 0) {
+          m.boltTimer -= dt;
+          if (m.boltTimer <= 0) {
+            const targetHero = this.heroes
+              .filter(h => !h.dead && dist(m, h) <= m.cfg.spiritBolt.range)
+              .sort((a, b) => (a.row === 'back' ? -1 : 1) - (b.row === 'back' ? -1 : 1) || dist(m, a) - dist(m, b))[0];
+            if (targetHero) {
+              m.boltTimer = m.cfg.spiritBolt.interval || 2.2;
+              this.spawnProjectile(m, targetHero, m.cfg.color, 'orb', () => {
+                this.damageHero(targetHero, m.cfg.atk * 0.75, m);
+              }, { element: 'soul', sub: true });
+            }
+          }
         }
       }
       if (m.cfg.isBoss) {
-        if (!m.enraged && m.hp <= m.maxHp * 0.5) {
-          m.enraged = true;
-          this.toast('🔥 百年尸王进入半血狂暴！攻速大增！');
-        }
-        m.bossSummonTimer -= dt;
-        if (m.bossSummonTimer <= 0) {
-          m.bossSummonTimer = 11;
-          for (let k = 0; k < 3; k++) {
-            this.spawnMonster('ghost', true, clamp(m.x + (k - 1) * 35, WORLD.ROAD_LEFT + 20, WORLD.ROAD_RIGHT - 20), m.y + 12);
+        const phases = m.cfg.phases;
+        if (Array.isArray(phases) && phases.length > 0) {
+          const hpRatio = m.hp / Math.max(1, m.maxHp);
+          const p2 = phases[1];
+          const inP2 = Boolean(p2 && hpRatio <= p2.hpRatio);
+          if (inP2 && !m.enraged) {
+            m.enraged = true;
+            this.toast(`🌊 ${m.cfg.name}唤起阴河怒潮，进入二阶段！`);
+            if (p2.tideSurge && !m.tideSurgeUsed) {
+              m.tideSurgeUsed = true;
+              this.riverFogActive = true;
+              this.riverFogTimer = Math.max(this.riverFogTimer, this.chapter.theme?.fogDuration || 7);
+              this.shake = Math.max(this.shake, 9);
+            }
           }
-        }
-        if (m.stunTimer <= 0) {
-          m.specialCd -= dt;
-          if (m.specialCd <= 0) {
-            m.specialCd = m.enraged ? 6.5 : 8.0;
-            this.spawnTelegraph(m, 2, 780, '血煞陨落');
+          const activePhase = inP2 ? p2 : phases[0];
+          const summonDef = activePhase.summon || phases[0].summon;
+          if (summonDef) {
+            m.bossSummonTimer -= dt;
+            if (m.bossSummonTimer <= 0) {
+              m.bossSummonTimer = summonDef.interval || 11;
+              const cnt = summonDef.count || 3;
+              for (let k = 0; k < cnt; k++) {
+                this.spawnMonster(summonDef.type || 'drowned', true, clamp(m.x + (k - 1) * 35, WORLD.ROAD_LEFT + 20, WORLD.ROAD_RIGHT - 20), m.y + 12);
+              }
+            }
+          }
+          if (m.stunTimer <= 0 && activePhase.telegraph) {
+            const tg = activePhase.telegraph;
+            m.specialCd -= dt;
+            if (m.specialCd <= 0) {
+              m.specialCd = tg.cooldown || (inP2 ? 7.0 : 8.0);
+              this.spawnTelegraph(m, tg.count || 1, tg.damage || 800, tg.label || '冥灯锁魂', tg.windup || 2.5, tg.targetRow || null);
+            }
+          }
+        } else {
+          if (!m.enraged && m.hp <= m.maxHp * 0.5) {
+            m.enraged = true;
+            this.toast('🔥 百年尸王进入半血狂暴！攻速大增！');
+          }
+          m.bossSummonTimer -= dt;
+          if (m.bossSummonTimer <= 0) {
+            m.bossSummonTimer = 11;
+            for (let k = 0; k < 3; k++) {
+              this.spawnMonster('ghost', true, clamp(m.x + (k - 1) * 35, WORLD.ROAD_LEFT + 20, WORLD.ROAD_RIGHT - 20), m.y + 12);
+            }
+          }
+          if (m.stunTimer <= 0) {
+            m.specialCd -= dt;
+            if (m.specialCd <= 0) {
+              m.specialCd = m.enraged ? 6.5 : 8.0;
+              this.spawnTelegraph(m, 2, 780, '血煞陨落');
+            }
           }
         }
       }
@@ -1835,7 +1966,7 @@ export class BattleEngine {
     // 白无常被动：每10杀 +5% 引魂进度 & B分支掉魂火
     const bai = this.heroes.find(h => h.id === 'U04' && !h.dead);
     if (bai && this.kills % 10 === 0) {
-      const need = EXP_THRESHOLDS[Math.min(this.level - 1, EXP_THRESHOLDS.length - 1)];
+      const need = this.expThresholds[Math.min(this.level - 1, this.expThresholds.length - 1)];
       this.gainExp(need * 0.05);
     }
     const hasBaiT2 = bai && this.hasSkill(bai, 'U04_T2');
@@ -1878,6 +2009,16 @@ export class BattleEngine {
     if (m.cfg.poisonPool) {
       this.zones.push({
         x: m.x, y: m.y, radius: 52, life: 4, maxLife: 4, kind: 'poison', dps: 45, slow: 0, tickTimer: 0.4,
+      });
+    }
+
+    // 溺魂水鬼霜雾（降低前排攻速）
+    if (m.cfg.frostMist && m.cfg.frostMistEffect) {
+      const fm = m.cfg.frostMistEffect;
+      this.zones.push({
+        x: m.x, y: m.y, radius: fm.radius || 84, life: fm.duration || 3, maxLife: fm.duration || 3,
+        kind: 'frost_mist', dps: 0, slow: 0, heroAspdSlow: fm.heroAspdSlow || 0.25, targetRow: fm.targetRow || 'front',
+        tickTimer: 0.5,
       });
     }
 
@@ -2004,7 +2145,8 @@ export class BattleEngine {
   }
 
   damageWall(amount, fromTaboo = false) {
-    this.wallHp -= Math.round(amount);
+    const reduced = !fromTaboo && this.wallDmgReduce > 0 ? amount * (1 - this.wallDmgReduce) : amount;
+    this.wallHp -= Math.round(reduced);
     this.wallFlash = 1.0;
     this.shake = Math.max(this.shake, 5);
 
@@ -2041,12 +2183,12 @@ export class BattleEngine {
 
   gainExp(amount) {
     this.exp += amount;
-    let need = EXP_THRESHOLDS[Math.min(this.level - 1, EXP_THRESHOLDS.length - 1)];
+    let need = this.expThresholds[Math.min(this.level - 1, this.expThresholds.length - 1)];
     while (this.exp >= need) {
       this.exp -= need;
       this.level += 1;
       this.queueDraft('level');
-      need = EXP_THRESHOLDS[Math.min(this.level - 1, EXP_THRESHOLDS.length - 1)];
+      need = this.expThresholds[Math.min(this.level - 1, this.expThresholds.length - 1)];
     }
   }
 
@@ -2246,6 +2388,7 @@ export class BattleEngine {
 
   buildHeroCardPool() {
     const out = [];
+    const allowedSet = this.squadIds ? new Set(this.squadIds) : null;
     for (const cfg of Object.values(HERO_CONFIGS)) {
       const owned = this.heroes.find(h => h.id === cfg.id);
       if (owned) {
@@ -2259,7 +2402,7 @@ export class BattleEngine {
             desc: `生命与攻击大幅提升（${owned.tier === 1 ? '1.6× 并解锁进化' : '2.5× 质变'}）`,
           });
         }
-      } else if (this.heroes.length < this.maxHeroes) {
+      } else if (this.heroes.length < this.maxHeroes && (!allowedSet || allowedSet.has(cfg.id))) {
         out.push({
           kind: 'hero', id: `HERO_${cfg.id}`, heroId: cfg.id,
           name: `请神 · ${cfg.name}`,
@@ -2333,6 +2476,8 @@ export class BattleEngine {
     this.state = 'ended';
     if (this.cb.onEnd) {
       this.cb.onEnd({
+        chapterId: this.chapterId,
+        wavesCount: this.waves.length,
         victory,
         wave: this.waveIndex + 1,
         kills: this.kills,

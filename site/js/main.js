@@ -2,6 +2,9 @@ import {
   FACTIONS, HERO_CONFIGS, TOWER_CONFIGS, TALISMAN_CONFIGS,
   EXP_THRESHOLDS, TABOO_CARDS, ARTIFACT_CARDS,
 } from './config.js';
+import { getChapter, getChapterSummaryList } from './chapters.js';
+import { createMetaStore } from './meta-store.js';
+import { createMetaUI } from './meta-ui.js';
 import { BattleEngine, WORLD } from './engine.js';
 import { BattleRenderer } from './renderer.js';
 import { sfx } from './sfx.js';
@@ -15,6 +18,8 @@ const canvas = document.getElementById('battle-canvas');
 const ctx = canvas.getContext('2d');
 const stageWrap = document.getElementById('stage-wrap');
 
+const gameShell = document.getElementById('game-shell');
+const chapterLabel = document.getElementById('chapter-label');
 const waveText = document.getElementById('wave-text');
 const soulfireText = document.getElementById('soulfire-text');
 const levelText = document.getElementById('level-text');
@@ -57,7 +62,9 @@ const endSeal = document.getElementById('end-seal');
 const endTitle = document.getElementById('end-title');
 const endDesc = document.getElementById('end-desc');
 const endStats = document.getElementById('end-stats');
+const endSettlement = document.getElementById('end-settlement');
 const btnRestart = document.getElementById('btn-restart');
+const btnBackHome = document.getElementById('btn-back-home');
 
 const skillTreeOverlay = document.getElementById('skill-tree-overlay');
 const stHeroImg = document.getElementById('st-hero-img');
@@ -200,24 +207,59 @@ function renderStartSetup() {
 }
 renderStartSetup();
 
-btnStartGame.onclick = () => {
+let activeChapterId = 'ch1';
+let battleSettled = false;
+
+const metaStore = createMetaStore();
+const metaUI = createMetaUI({
+  mountEl: gameShell,
+  store: metaStore,
+  chapters: getChapterSummaryList(),
+  onStartBattle: (chapterId, modifiers) => {
+    launchBattle(chapterId, modifiers);
+  },
+});
+
+function launchBattle(chapterId, modifiers = metaStore.getBattleModifiers()) {
   sfx.bell(660);
+  const ch = getChapter(chapterId || modifiers.chapterId || 'ch1');
+  activeChapterId = ch.id;
+  battleSettled = false;
+  metaUI.hide();
   startOverlay.classList.add('hidden');
   endOverlay.classList.add('hidden');
-  engine.reset(selectedCaptain, selectedTalisman);
+  if (chapterLabel) chapterLabel.textContent = ch.name;
+  engine.reset(modifiers.captainId || selectedCaptain, modifiers.talismanId || selectedTalisman, {
+    ...modifiers,
+    chapterId: ch.id,
+  });
   btnSpeed.textContent = '1x';
   btnPause.textContent = '⏸';
   btnAutoUlt.classList.add('active');
   btnAutoUlt.textContent = '自动开大: 开';
   engine.startGame();
   syncHud();
+}
+
+btnStartGame.onclick = () => {
+  const mods = metaStore.getBattleModifiers();
+  launchBattle(activeChapterId, { ...mods, captainId: selectedCaptain, talismanId: selectedTalisman });
 };
 
 btnRestart.onclick = () => {
-  endOverlay.classList.add('hidden');
-  startOverlay.classList.remove('hidden');
-  renderStartSetup();
+  launchBattle(activeChapterId, metaStore.getBattleModifiers());
 };
+
+if (btnBackHome) {
+  btnBackHome.onclick = () => {
+    endOverlay.classList.add('hidden');
+    metaUI.refresh();
+    metaUI.show();
+  };
+}
+
+// 默认进入主城大厅
+metaUI.show();
 
 // ---------- HUD 与按钮事件 ----------
 btnPause.onclick = () => {
@@ -315,15 +357,16 @@ function openTowerMenu(slotId) {
   if (!tower.type) {
     towerMenuTitle.textContent = `建造镇物机关 (${engine.getBuiltTowerCount()}/${engine.maxTowers} · 魂火 ${engine.soulfire})`;
     for (const cfg of Object.values(TOWER_CONFIGS)) {
+      const buildCost = engine.getTowerCost(cfg.id, 0);
       const btn = document.createElement('button');
       btn.className = `tower-option ${previewTowerType === cfg.id ? 'previewing' : ''}`;
-      btn.disabled = engine.soulfire < cfg.costs[0];
+      btn.disabled = engine.soulfire < buildCost;
       btn.innerHTML = `
         <div class="tower-opt-head">
           <img class="tower-thumb" src="./assets/sprites/tower_${cfg.id}.png" alt="" />
           <span class="tower-opt-name">${cfg.name}</span>
           <span class="tower-opt-range" aria-label="射程 ${cfg.range} 格">${cfg.range}格</span>
-          <span class="tower-opt-cost">🔥${cfg.costs[0]}</span>
+          <span class="tower-opt-cost">🔥${buildCost}</span>
         </div>
         <div class="tower-opt-desc">${cfg.desc}</div>
       `;
@@ -350,7 +393,7 @@ function openTowerMenu(slotId) {
     if (tower.level >= 3) {
       card.innerHTML = `<div class="tower-opt-desc">已达最高等级（Lv.3）<br/>当前属性：${formatTowerStats(tower.type, 3)}</div>`;
     } else {
-      const cost = cfg.costs[tower.level];
+      const cost = engine.getTowerCost(tower.type, tower.level);
       const canBuy = engine.soulfire >= cost;
       card.innerHTML = `
         <div class="tower-opt-desc">当前：${formatTowerStats(tower.type, tower.level)}</div>
@@ -466,17 +509,32 @@ function renderEndModal(res) {
   closeTowerMenu();
   draftOverlay.classList.add('hidden');
   endOverlay.classList.remove('hidden');
+  const ch = getChapter(res.chapterId || activeChapterId);
+  const totalWaves = res.wavesCount || ch.wavesCount || 10;
   endSeal.textContent = res.victory ? '镇煞成功' : '防线失守';
-  endTitle.textContent = res.victory ? '荒村平定' : '阴脉枯竭';
+  endTitle.textContent = res.victory ? `${ch.name}平定` : '阴脉枯竭';
   endDesc.textContent = res.victory
-    ? '百年尸王已伏诛，镇魂灵脉安然无恙！'
-    : `坚守至第 ${res.wave} 波，鬼潮势不可挡……调整阵容再战！`;
+    ? `${ch.name}鬼潮已伏诛，镇魂灵脉安然无恙！`
+    : `坚守至第 ${res.wave} 波，鬼潮势不可挡……回主城强化后再战！`;
   endStats.innerHTML = `
-    <div class="stat-box"><div class="stat-k">到达波次</div><div class="stat-v">第 ${res.wave} / 10 波</div></div>
+    <div class="stat-box"><div class="stat-k">到达波次</div><div class="stat-v">第 ${res.wave} / ${totalWaves} 波</div></div>
     <div class="stat-box"><div class="stat-k">斩杀邪祟</div><div class="stat-v">${res.kills} 只</div></div>
     <div class="stat-box"><div class="stat-k">总计伤害</div><div class="stat-v">${res.totalDamage.toLocaleString()}</div></div>
     <div class="stat-box"><div class="stat-k">引魂等级</div><div class="stat-v">Lv.${res.level}</div></div>
   `;
+  if (endSettlement) {
+    if (!battleSettled) {
+      battleSettled = true;
+      const reward = metaStore.settleBattle({
+        chapterId: ch.id,
+        victory: Boolean(res.victory),
+        waveReached: res.wave,
+        kills: res.kills,
+      });
+      endSettlement.innerHTML = metaUI.formatSettlementHtml(reward);
+      metaUI.refresh();
+    }
+  }
 }
 
 function showToast(msg) {
@@ -543,9 +601,11 @@ canvas.addEventListener('pointercancel', finishDrag);
 
 // ---------- HUD 同步 ----------
 function syncHud() {
-  waveText.textContent = `第 ${engine.waveIndex + 1} / 10 波`;
+  const totalWaves = engine.waves?.length || 10;
+  const thresholds = engine.expThresholds || EXP_THRESHOLDS;
+  waveText.textContent = `第 ${engine.waveIndex + 1} / ${totalWaves} 波`;
   soulfireText.textContent = engine.soulfire;
-  const need = EXP_THRESHOLDS[Math.min(engine.level - 1, EXP_THRESHOLDS.length - 1)];
+  const need = thresholds[Math.min(engine.level - 1, thresholds.length - 1)];
   levelText.textContent = `引魂 Lv.${engine.level}`;
   expText.textContent = `${Math.floor(engine.exp)} / ${need}`;
   expBarFill.style.width = `${Math.min(100, (engine.exp / need) * 100)}%`;

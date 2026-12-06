@@ -1,4 +1,5 @@
 import { TOWER_CONFIGS, FACTIONS, HERO_CONFIGS, MONSTER_CONFIGS, WAVES } from './config.js';
+import { CHAPTERS, getAllMonsterConfigs } from './chapters.js';
 import { WORLD } from './engine.js';
 import {
   computeHeroTransform,
@@ -136,10 +137,19 @@ const TRIGRAMS = [0b111, 0b110, 0b101, 0b100, 0b000, 0b001, 0b010, 0b011];
 // 定制暗黑中式民俗水墨渲染器（支持真实精灵贴图 + 6种专属弹道）
 export class BattleRenderer {
   constructor() {
-    this.bgImg = new Image();
+    this.bgImgs = {};
     this.bgReady = false;
-    this.bgImg.onload = () => { this.bgReady = true; };
-    this.bgImg.src = './assets/bg-village.jpg?v=2';
+    for (const ch of CHAPTERS) {
+      const img = new Image();
+      const entry = { img, ready: false };
+      img.onload = () => {
+        entry.ready = true;
+        if (ch.id === 'ch1') this.bgReady = true;
+      };
+      img.src = `${ch.bgImg}?v=2`;
+      this.bgImgs[ch.id] = entry;
+    }
+    this.bgImg = this.bgImgs.ch1.img;
 
     this.sprites = {};
     this.preloadSprites();
@@ -174,16 +184,19 @@ export class BattleRenderer {
   }
 
   preloadSprites() {
+    const allMonsters = getAllMonsterConfigs();
     const keys = [
       ...Object.keys(HERO_CONFIGS).map(id => `hero_${id}`),
-      ...Object.keys(MONSTER_CONFIGS).map(id => `monster_${id}`),
+      ...Object.keys(allMonsters).map(id => `monster_${id}`),
       ...Object.keys(TOWER_CONFIGS).map(id => `tower_${id}`),
     ];
     for (const key of keys) {
       const img = new Image();
       const entry = { img, ready: false };
       img.onload = () => { entry.ready = true; };
-      img.src = `./assets/sprites/${key}.png?v=3`;
+      const monsterId = key.startsWith('monster_') ? key.slice(8) : null;
+      const customSrc = monsterId && allMonsters[monsterId]?.sprite;
+      img.src = `${customSrc || `./assets/sprites/${key}.png`}?v=3`;
       this.sprites[key] = entry;
     }
   }
@@ -261,14 +274,18 @@ export class BattleRenderer {
       this.backdropPaint.set(ctx, paint);
     }
 
-    if (this.bgReady) {
+    const chapterBg = this.bgImgs[engine.chapterId || 'ch1'] || this.bgImgs.ch1;
+    if (chapterBg?.ready) {
+      ctx.drawImage(chapterBg.img, 0, 0, WORLD.W, WORLD.H);
+    } else if (this.bgReady) {
       ctx.drawImage(this.bgImg, 0, 0, WORLD.W, WORLD.H);
     } else {
       ctx.fillStyle = paint.base;
       ctx.fillRect(0, 0, WORLD.W, WORLD.H);
     }
 
-    const wave = unit(engine.waveIndex / Math.max(1, WAVES.length - 1));
+    const totalWaves = engine.waves?.length || WAVES.length;
+    const wave = unit(engine.waveIndex / Math.max(1, totalWaves - 1));
     const hasBoss = engine.monsters.some(monster => monster.cfg.isBoss && monster.hp > 0);
     ctx.save();
     ctx.globalAlpha = unit(0.22 + wave * 0.22);
@@ -277,6 +294,11 @@ export class BattleRenderer {
     if (hasBoss) {
       ctx.globalAlpha = unit(0.36 + Math.sin(t * 1.6) * 0.09);
       ctx.fillStyle = paint.boss;
+      ctx.fillRect(0, 0, WORLD.W, WORLD.H);
+    }
+    if (engine.riverFogActive) {
+      ctx.globalAlpha = unit(0.28 + Math.sin(t * 2.1) * 0.06);
+      ctx.fillStyle = engine.chapter?.theme?.fogColor || 'rgba(18,36,56,0.34)';
       ctx.fillRect(0, 0, WORLD.W, WORLD.H);
     }
     ctx.restore();
@@ -375,7 +397,13 @@ export class BattleRenderer {
       if (ratio === 0 || radius === 0 || !Number.isFinite(z.x) || !Number.isFinite(z.y)) continue;
       if (drawZoneSprite(ctx, z, t)) continue;
       ctx.save();
-      const baseColor = z.kind === 'poison' ? [140, 224, 56] : z.freeze ? [82, 184, 255] : [255, 106, 43];
+      const baseColor = z.kind === 'poison'
+        ? [140, 224, 56]
+        : z.kind === 'frost_mist'
+          ? [115, 220, 248]
+          : z.freeze
+            ? [82, 184, 255]
+            : [255, 106, 43];
       const g = ctx.createRadialGradient(z.x, z.y, Math.min(8, radius * 0.5), z.x, z.y, radius);
       g.addColorStop(0, `rgba(${baseColor[0]},${baseColor[1]},${baseColor[2]},${0.42 * ratio})`);
       g.addColorStop(0.75, `rgba(${baseColor[0]},${baseColor[1]},${baseColor[2]},${0.18 * ratio})`);
