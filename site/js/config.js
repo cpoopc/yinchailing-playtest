@@ -1,10 +1,10 @@
 // 《阴差令》MVP 核心配置表（与 docs/02~05 完全对齐）
 
 export const FACTIONS = {
-  yinsi: { id: 'yinsi', name: '阴司', color: '#70b5ff', desc2: '攻击附【勾魂】，满5层斩杀小怪/Boss 6%真伤', desc3: '满3层触发，触发时回复灵脉1%生命' },
-  minghuo: { id: 'minghuo', name: '冥火', color: '#ff7b47', desc2: '灼烧目标死亡尸爆15%最大生命', desc3: '尸爆范围扩至2.2格，必暴击并传染灼烧' },
-  xiangxi: { id: 'xiangxi', name: '湘西', color: '#4de2a8', desc2: '湘西减伤15%，受击15%概率定身1s', desc3: '定身概率30%，召唤物继承35%属性' },
-  daomen: { id: 'daomen', name: '道门', color: '#f0c85a', desc2: '回怒+15%，普攻12%概率落雷(80%)', desc3: '落雷25%并弹射2目标，暴伤+35%' },
+  yinsi: { id: 'yinsi', name: '阴司', color: '#70b5ff', iconImg: './assets/skills/faction_yinsi.png', desc2: '攻击附【勾魂】，满5层斩杀小怪/Boss 6%真伤', desc3: '满3层触发，触发时回复灵脉1%生命' },
+  minghuo: { id: 'minghuo', name: '冥火', color: '#ff7b47', iconImg: './assets/skills/faction_minghuo.png', desc2: '灼烧目标死亡尸爆15%最大生命', desc3: '尸爆范围扩至2.2格，必暴击并传染灼烧' },
+  xiangxi: { id: 'xiangxi', name: '湘西', color: '#4de2a8', iconImg: './assets/skills/faction_xiangxi.png', desc2: '湘西减伤15%，受击15%概率定身1s', desc3: '定身概率30%，召唤物继承35%属性' },
+  daomen: { id: 'daomen', name: '道门', color: '#f0c85a', iconImg: './assets/skills/faction_daomen.png', desc2: '回怒+15%，普攻12%概率落雷(80%)', desc3: '落雷25%并弹射2目标，暴伤+35%' },
 };
 
 export const HERO_CONFIGS = {
@@ -104,19 +104,19 @@ export const TOWER_CONFIGS = {
 };
 
 export const TALISMAN_CONFIGS = {
-  S01: { id: 'S01', name: '太上定身符', short: '定身符', desc: '全屏非Boss定身3.5s，Boss减速60%', cd: 20, count: 2 },
-  S02: { id: 'S02', name: '九霄五雷符', short: '五雷符', desc: '全屏降雷造成280真实伤害并麻痹1s', cd: 20, count: 2 },
-  S03: { id: 'S03', name: '长生回春符', short: '回春符', desc: '灵脉回血20%，全体英雄回血50%并+30怒气', cd: 20, count: 2 },
-  S04: { id: 'S04', name: '招财聚魂符', short: '聚魂符', desc: '立刻获60魂火，10s内全队攻速+40%且经验+50%', cd: 20, count: 2 },
+  S01: { id: 'S01', name: '太上定身符', short: '定身符', iconImg: './assets/skills/talisman_S01.png', desc: '全屏非Boss定身3.5s，Boss减速60%', cd: 20, count: 2 },
+  S02: { id: 'S02', name: '九霄五雷符', short: '五雷符', iconImg: './assets/skills/talisman_S02.png', desc: '全屏降雷造成280真实伤害并麻痹1s', cd: 20, count: 2 },
+  S03: { id: 'S03', name: '长生回春符', short: '回春符', iconImg: './assets/skills/talisman_S03.png', desc: '灵脉回血20%，全体英雄回血50%并+30怒气', cd: 20, count: 2 },
+  S04: { id: 'S04', name: '招财聚魂符', short: '聚魂符', iconImg: './assets/skills/talisman_S04.png', desc: '立刻获60魂火，10s内全队攻速+40%且经验+50%', cd: 20, count: 2 },
 };
 
 export const MONSTER_CONFIGS = {
-  ghost: { id: 'ghost', name: '游魂', hp: 230, atk: 38, def: 5, speed: 0.56, exp: 10, fire: 2, radius: 13, color: '#7be3d0' },
-  zombie: { id: 'zombie', name: '僵硬行尸', hp: 640, atk: 60, def: 30, speed: 0.36, exp: 22, fire: 5, radius: 16, color: '#7a8a68' },
-  assassin: { id: 'assassin', name: '画皮鬼', hp: 380, atk: 78, def: 10, speed: 0.88, exp: 18, fire: 4, radius: 13, color: '#e85d9e', dashBack: true },
-  plague: { id: 'plague', name: '瘟鬼', hp: 440, atk: 46, def: 10, speed: 0.52, exp: 20, fire: 4, radius: 14, color: '#9ed945', poisonPool: true },
-  elite: { id: 'elite', name: '千年煞尸', hp: 2200, atk: 115, def: 38, speed: 0.32, exp: 80, fire: 25, radius: 22, color: '#c480ff', isElite: true },
-  boss: { id: 'boss', name: '百年尸王', hp: 11500, atk: 185, def: 48, speed: 0.28, exp: 0, fire: 0, radius: 30, color: '#ff3b3b', isBoss: true },
+  ghost: { id: 'ghost', name: '游魂', hp: 260, atk: 42, def: 5, speed: 0.62, exp: 10, fire: 2, radius: 13, color: '#7be3d0' },
+  zombie: { id: 'zombie', name: '僵硬行尸', hp: 780, atk: 68, def: 32, speed: 0.40, exp: 22, fire: 5, radius: 16, color: '#7a8a68' },
+  assassin: { id: 'assassin', name: '画皮鬼', hp: 460, atk: 88, def: 12, speed: 0.96, exp: 18, fire: 4, radius: 13, color: '#e85d9e', dashBack: true },
+  plague: { id: 'plague', name: '瘟鬼', hp: 520, atk: 52, def: 12, speed: 0.56, exp: 20, fire: 4, radius: 14, color: '#9ed945', poisonPool: true },
+  elite: { id: 'elite', name: '千年煞尸', hp: 3800, atk: 135, def: 42, speed: 0.36, exp: 80, fire: 25, radius: 22, color: '#c480ff', isElite: true },
+  boss: { id: 'boss', name: '百年尸王', hp: 20000, atk: 220, def: 56, speed: 0.31, exp: 0, fire: 0, radius: 30, color: '#ff3b3b', isBoss: true },
 };
 
 export const EXP_THRESHOLDS = [100, 160, 240, 320, 400, 480, 560, 660, 780, 920];
@@ -126,12 +126,12 @@ export const WAVES = [
   { wave: 2, duration: 18, spawns: [{ type: 'ghost', count: 14 }, { type: 'zombie', count: 2 }] },
   { wave: 3, duration: 20, spawns: [{ type: 'ghost', count: 16 }, { type: 'zombie', count: 4 }] },
   { wave: 4, duration: 22, spawns: [{ type: 'ghost', count: 14 }, { type: 'zombie', count: 3 }, { type: 'assassin', count: 4 }] },
-  { wave: 5, duration: 22, spawns: [{ type: 'ghost', count: 12 }, { type: 'plague', count: 3 }, { type: 'elite', count: 1 }] },
+  { wave: 5, duration: 22, spawns: [{ type: 'ghost', count: 16 }, { type: 'zombie', count: 2 }, { type: 'assassin', count: 3 }, { type: 'plague', count: 3 }, { type: 'elite', count: 1 }] },
   { wave: 6, duration: 24, spawns: [{ type: 'ghost', count: 18 }, { type: 'zombie', count: 4 }, { type: 'assassin', count: 4 }, { type: 'plague', count: 3 }] },
   { wave: 7, duration: 24, spawns: [{ type: 'ghost', count: 24 }, { type: 'zombie', count: 6 }, { type: 'plague', count: 4 }] },
   { wave: 8, duration: 26, spawns: [{ type: 'ghost', count: 22 }, { type: 'zombie', count: 4 }, { type: 'assassin', count: 6 }, { type: 'plague', count: 6 }] },
   { wave: 9, duration: 28, spawns: [{ type: 'ghost', count: 30 }, { type: 'zombie', count: 8 }, { type: 'assassin', count: 6 }, { type: 'plague', count: 6 }] },
-  { wave: 10, duration: 26, spawns: [{ type: 'boss', count: 1 }, { type: 'ghost', count: 16 }, { type: 'zombie', count: 4 }] },
+  { wave: 10, duration: 26, spawns: [{ type: 'boss', count: 1 }, { type: 'ghost', count: 22 }, { type: 'zombie', count: 6 }, { type: 'assassin', count: 5 }, { type: 'plague', count: 4 }] },
 ];
 
 export const BUFF_CARDS = [

@@ -276,8 +276,8 @@ export class BattleEngine {
       const burning = Math.min(8, this.monsters.filter(m => m.burnStacks > 0).length);
       pct += burning * 0.04;
     }
-    // 纸扎法师 B 分支：场上纸人加攻速
-    const paperMage = this.heroes.find(h => h.id === 'U05' && h.evo === 'B');
+    // 纸扎法师 B 分支 / T2：场上纸人加攻速
+    const paperMage = this.heroes.find(h => h.id === 'U05' && (h.evo === 'B' || this.hasSkill(h, 'U05_T2')));
     if (paperMage && hero.cfg.faction === 'xiangxi') {
       pct += Math.min(5, this.dolls.length) * 0.10;
     }
@@ -292,6 +292,7 @@ export class BattleEngine {
     if (hero.cfg.faction === 'daomen' && syn.daomen >= 3) dmg += 0.35;
     if (hero.id === 'U07') rate += syn.daomen * 0.08;
     if (hero.id === 'U09') {
+      if (this.hasSkill(hero, 'U09_T1A')) rate *= 2;
       const burning = Math.min(8, this.monsters.filter(m => m.burnStacks > 0).length);
       dmg += burning * 0.06;
     }
@@ -786,7 +787,7 @@ export class BattleEngine {
                 m.stayInPoolTime += 0.5;
                 if (m.stayInPoolTime >= 2.0) {
                   m.stayInPoolTime = 0;
-                  if (!m.cfg.isBoss) m.stunTimer = Math.max(m.stunTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
+                  if (!m.cfg.isBoss) m.freezeTimer = Math.max(m.freezeTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
                 }
               }
             }
@@ -956,9 +957,10 @@ export class BattleEngine {
     const el = hero?.elementBullet;
     if (!el || !m || m.hp <= 0) return;
     if (el === 'fire') {
+      sfx.elementProc('fire');
       this.applyBurn(m, hero);
       for (const other of [...this.monsters]) {
-        if (other.uid !== m.uid && dist(m, other) <= 46) {
+        if (other.uid !== m.uid && dist(m, other) <= 44) {
           this.damageMonster(other, atk * 0.28, { sourceHero: hero });
           this.applyBurn(other, hero);
         }
@@ -966,6 +968,7 @@ export class BattleEngine {
       this.spawnEffect('ring', m.x, m.y, { color: '#ff6b3d', maxR: 38, maxLife: 0.32 });
     } else if (el === 'thunder') {
       if (Math.random() < 0.35) {
+        sfx.elementProc('thunder');
         const jumps = this.monsters.filter(x => x.uid !== m.uid && dist(m, x) <= 125).slice(0, 2);
         let prev = m;
         for (const tm of jumps) {
@@ -976,6 +979,7 @@ export class BattleEngine {
         }
       }
     } else if (el === 'frost') {
+      sfx.elementProc('frost');
       m.slowTimer = Math.max(m.slowTimer, 2.0);
       m.slowVal = Math.max(m.slowVal, 0.35);
       m.frostStacks = (m.frostStacks || 0) + 1;
@@ -989,7 +993,8 @@ export class BattleEngine {
         this.spawnEffect('ring', m.x, m.y, { color: '#6be4ff', maxR: 34, maxLife: 0.45 });
       }
     } else if (el === 'soul') {
-      this.addSoulMark(m, 1, hero);
+      sfx.elementProc('soul');
+      this.addSoulMark(m, 1, hero, { splash: true });
     }
   }
 
@@ -999,6 +1004,7 @@ export class BattleEngine {
     hero.animAttack = 1;
     hero.animAttackAngle = Math.atan2(target.y - hero.y, target.x - hero.x);
     hero.facing = target.x < hero.x ? -1 : 1;
+    sfx.heroAttack(hero.id);
     this.addRage(hero, 12);
 
     const syn = this.getSynergies();
@@ -1107,7 +1113,9 @@ export class BattleEngine {
       const bounces = hasBounce ? 5 : 2;
       const roots = [target];
       if (this.hasSkill(hero, 'U04_T1B')) {
-        const alt = this.monsters.find(m => m.uid !== target.uid);
+        const alt = this.monsters
+          .filter(m => m.uid !== target.uid)
+          .sort((a, b) => dist(hero, a) - dist(hero, b))[0];
         if (alt) roots.push(alt);
       }
       for (const root of roots) {
@@ -1161,20 +1169,24 @@ export class BattleEngine {
         const sMult = baseShots === 2 ? 0.72 : (s === 0 ? 1.1 : 0.66);
         this.spawnProjectile(hero, target, elColor || '#ff4545', 'brush', () => {
           const addMarks = pierceCount > 0 ? 2 : 1;
+          const detonateJudgeMarks = m => {
+            if (this.hasSkill(hero, 'U06_T2') && m.judgeMarks >= 3) {
+              m.judgeMarks = 0;
+              for (const other of [...this.monsters]) {
+                if (dist(m, other) <= 68) this.damageMonster(other, atk * 1.5, { sourceHero: hero });
+              }
+              this.spawnEffect('ring', m.x, m.y, { color: '#ff3b3b', maxR: 64, maxLife: 0.38 });
+            }
+          };
           target.judgeMarks = Math.min(5, target.judgeMarks + addMarks);
           applyCommonOnHit(target, sMult);
-          if (this.hasSkill(hero, 'U06_T2') && target.judgeMarks >= 3) {
-            target.judgeMarks = 0;
-            for (const other of [...this.monsters]) {
-              if (dist(target, other) <= 68) this.damageMonster(other, atk * 1.5, { sourceHero: hero });
-            }
-            this.spawnEffect('ring', target.x, target.y, { color: '#ff3b3b', maxR: 64, maxLife: 0.38 });
-          }
+          detonateJudgeMarks(target);
           if (pierceCount > 0) {
             const pierced = this.monsters.filter(m => m.uid !== target.uid && Math.abs(m.x - target.x) < 46 && m.y < target.y).slice(0, pierceCount);
             for (const pm of pierced) {
               pm.judgeMarks = Math.min(5, pm.judgeMarks + addMarks);
               applyCommonOnHit(pm, sMult * 0.85, true);
+              detonateJudgeMarks(pm);
             }
           }
         });
@@ -1208,6 +1220,7 @@ export class BattleEngine {
       for (const tg of targets) {
         this.spawnProjectile(hero, tg, elColor || '#70b5ff', 'chain', () => {
           tg.vulnTimer = hasBreak ? 6 : 4;
+          tg.vulnBonus = Math.max(tg.vulnBonus || 0.12, hasBreak ? 0.24 : 0.12);
           if (hasBreak) {
             tg.slowTimer = Math.max(tg.slowTimer, 2.5);
             tg.slowVal = Math.max(tg.slowVal, 0.25);
@@ -1381,27 +1394,32 @@ export class BattleEngine {
       const target = this.monsters[0] ? [...this.monsters].sort((a, b) => b.y - a.y)[0] : null;
       if (target) {
         const hasT3 = this.hasSkill(hero, 'U04_T3');
+        const grantsRage = hero.evo === 'B' || this.hasSkill(hero, 'U04_T2');
         const width = hasT3 ? 92 : 58;
         const marks = hasT3 ? 3 : 2;
         const hits = hasT3 ? 2 : 1;
+        let rageGranted = false;
         for (let k = 0; k < hits; k++) {
           this.delayedActions.push({
             delay: k * 0.16,
             fn: () => {
+              let hitAny = false;
               for (const m of [...this.monsters]) {
                 if (Math.abs(m.x - target.x) <= width) {
+                  hitAny = true;
                   this.damageMonster(m, atk * (hasT3 ? 1.8 : 2.4) * uMult, { sourceHero: hero, canCrit: true });
                   this.addSoulMark(m, marks, hero);
                 }
+              }
+              if (hitAny && grantsRage && !rageGranted) {
+                rageGranted = true;
+                for (const ally of this.heroes) if (!ally.dead) this.addRage(ally, 12);
               }
               this.spawnEffect('ult_ribbon', target.x + (k === 1 ? 14 : 0), hero.y - 10, { maxLife: 0.85, scale: hasT3 ? 1.2 : 1.05 });
             },
           });
         }
         this.shake = Math.max(this.shake, 4);
-        if (hero.evo === 'B' || this.hasSkill(hero, 'U04_T2')) {
-          for (const ally of this.heroes) if (!ally.dead) this.addRage(ally, 12);
-        }
       }
     } else if (hero.id === 'U05') {
       const hasT3 = hero.evo === 'A' || this.hasSkill(hero, 'U05_T3');
@@ -1469,7 +1487,12 @@ export class BattleEngine {
             this.applyBurn(m, hero);
             if ((hero.evo === 'B' || hasT3) && m.burnStacks >= 3) {
               const blast = m.cfg.isBoss ? Math.min(atk * 4.5, m.maxHp * 0.12) : m.maxHp * 0.12;
-              this.damageMonster(m, blast, { sourceHero: hero, trueDmg: true });
+              const blastRad = 1.5 * WORLD.GRID;
+              for (const other of [...this.monsters]) {
+                if (dist(m, other) <= blastRad) {
+                  this.damageMonster(other, blast, { sourceHero: hero, trueDmg: true });
+                }
+              }
             }
             this.spawnEffect('ring', m.x, m.y, { color: '#ff5d8f', maxR: 36 });
           },
@@ -1670,23 +1693,25 @@ export class BattleEngine {
   // ---------- 伤害、灼烧、勾魂、死亡结算 ----------
   applyBurn(m, sourceHero) {
     const mengpoA = this.heroes.some(h => h.id === 'U03' && h.evo === 'A');
-    const maxStacks = mengpoA ? 6 : 3;
+    const mengpoT2 = this.heroes.some(h => h.id === 'U03' && this.hasSkill(h, 'U03_T2'));
+    const maxStacks = mengpoA ? 6 : mengpoT2 ? 5 : 3;
     const dur = 4 + this.getBuffStack('F03') * 2;
     m.burnStacks = Math.min(maxStacks, m.burnStacks + 1);
     m.burnTimer = dur;
     m.burnDps = Math.max(m.burnDps, (sourceHero ? this.getHeroAtk(sourceHero) : 60) * 0.25);
 
-    if (mengpoA && m.burnStacks >= 6) {
+    if ((mengpoA && m.burnStacks >= 6) || (!mengpoA && mengpoT2 && m.burnStacks >= 5)) {
       m.burnStacks = 0;
       const baseAtk = sourceHero ? this.getHeroAtk(sourceHero) : 80;
+      const mult = mengpoA ? 2.6 : 2.4;
       for (const other of [...this.monsters]) {
-        if (dist(m, other) <= 85) this.damageMonster(other, baseAtk * 2.6, { sourceHero });
+        if (dist(m, other) <= 85) this.damageMonster(other, baseAtk * mult, { sourceHero });
       }
       this.spawnEffect('ring', m.x, m.y, { color: '#ff6a2b', maxR: 85 });
     }
   }
 
-  addSoulMark(m, count, sourceHero) {
+  addSoulMark(m, count, sourceHero, opts = {}) {
     if (m.hp <= 0) return;
     const syn = this.getSynergies();
     const thresh = syn.yinsi >= 3 ? 3 : 5;
@@ -1700,9 +1725,16 @@ export class BattleEngine {
       }
       this.spawnEffect('text', m.x, m.y - 16, { text: '勾魂!', color: '#70b5ff' });
       if (syn.yinsi >= 3) this.healWall(this.wallMaxHp * 0.01);
-      if (this.getBuffStack('F01') > 0) {
-        for (const other of this.monsters) {
-          if (other.uid !== m.uid && dist(m, other) <= 2 * WORLD.GRID) other.soulMarks += 1;
+      if (this.getBuffStack('F01') > 0 || opts.splash) {
+        const splashRad = this.getBuffStack('F01') > 0 ? 2 * WORLD.GRID : 1.5 * WORLD.GRID;
+        for (const other of [...this.monsters]) {
+          if (other.uid !== m.uid && dist(m, other) <= splashRad) {
+            other.soulMarks += 1;
+            if (opts.splash) {
+              const baseAtk = sourceHero ? this.getHeroAtk(sourceHero) : 60;
+              this.damageMonster(other, baseAtk * 0.35, { sourceHero });
+            }
+          }
         }
       }
     }
@@ -1719,7 +1751,7 @@ export class BattleEngine {
       dmg *= 100 / (100 + effDef);
 
       let bonus = 1.0;
-      if (m.vulnTimer > 0) bonus += 0.12;
+      if (m.vulnTimer > 0) bonus += (m.vulnBonus || 0.12);
       if (m.hp / m.maxHp < 0.4) bonus += this.getBuffStack('B06') * 0.35;
       if (this.getBuffStack('B07') > 0) bonus += 0.25 + ((m.cfg.isBoss || m.cfg.isElite) ? 0.20 : 0);
       dmg *= bonus;
@@ -1806,12 +1838,20 @@ export class BattleEngine {
       const need = EXP_THRESHOLDS[Math.min(this.level - 1, EXP_THRESHOLDS.length - 1)];
       this.gainExp(need * 0.05);
     }
-    if (bai && bai.evo === 'B' && Math.random() < 0.15) this.soulfire += 4;
+    const hasBaiT2 = bai && this.hasSkill(bai, 'U04_T2');
+    if (bai && ((hasBaiT2 && Math.random() < 0.20) || (!hasBaiT2 && bai.evo === 'B' && Math.random() < 0.15))) {
+      this.soulfire += 4;
+    }
 
-    // 黑无常 B 分支：易伤敌死回血
-    if (m.vulnTimer > 0 && this.heroes.some(h => h.id === 'U08' && h.evo === 'B')) {
+    // 黑无常 B 分支 / T2：易伤敌死回血（T2 额外回怒 +8）
+    const hasHeiT2 = this.heroes.some(h => h.id === 'U08' && this.hasSkill(h, 'U08_T2'));
+    const hasHeiB = this.heroes.some(h => h.id === 'U08' && h.evo === 'B');
+    if (m.vulnTimer > 0 && (hasHeiT2 || hasHeiB)) {
       const injured = this.heroes.filter(h => !h.dead).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
-      if (injured) injured.hp = Math.min(injured.maxHp, injured.hp + injured.maxHp * 0.08);
+      if (injured) {
+        injured.hp = Math.min(injured.maxHp, injured.hp + injured.maxHp * (hasHeiT2 ? 0.10 : 0.08));
+        if (hasHeiT2) this.addRage(injured, 8);
+      }
     }
 
     // 冥火羁绊尸爆

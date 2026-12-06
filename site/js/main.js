@@ -84,10 +84,13 @@ function openSkillTreeModal(hero) {
     pausedBySkillTree = true;
   }
   engine.uiBusy = true;
-  stHeroImg.src = `./assets/sprites/hero_${hero.id}.png?v=3`;
-  stHeroName.textContent = `${hero.cfg.name} · ${'★'.repeat(hero.tier)} 技能树`;
+  stHeroImg.src = `./assets/sprites/hero_${hero.id}.png?v=4`;
+  const fac = FACTIONS[hero.cfg.faction];
+  stHeroName.innerHTML = `${fac?.iconImg ? `<img src="${fac.iconImg}" alt="${fac.name}" style="width:18px;height:18px;vertical-align:-3px;margin-right:5px;border-radius:4px;" />` : ''}${hero.cfg.name} · ${'★'.repeat(hero.tier)} 技能树`;
   const el = hero.elementBullet ? ELEMENT_BULLETS[hero.elementBullet] : null;
-  stHeroElem.textContent = el ? `当前属性弹道：${el.icon} ${el.name}（${el.desc.slice(0, 16)}…）` : '尚未装配属性弹道（可在升级三选一中获取）';
+  stHeroElem.innerHTML = el
+    ? `当前属性弹道：${el.iconImg ? `<img src="${el.iconImg}" alt="${el.name}" style="width:16px;height:16px;vertical-align:-3px;margin-right:4px;border-radius:3px;" />` : `${el.icon} `}${el.name}（${el.desc.slice(0, 16)}…）`
+    : '尚未装配属性弹道（可在升级三选一中获取）';
   const tree = getHeroSkillTree(hero.id);
   const t1 = tree.filter(n => n.tier === 1);
   const t2 = tree.filter(n => n.tier === 2);
@@ -99,8 +102,11 @@ function openSkillTreeModal(hero) {
     const status = unlocked ? '已点亮 ✓' : canUnlock ? '可抽取' : '需前置';
     return `
       <div class="st-node ${cls}">
-        <div class="st-node-top">
-          <span class="st-node-name">${node.name}</span>
+        <div class="st-node-top" style="align-items:center;gap:6px;">
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            ${node.iconImg ? `<img src="${node.iconImg}" alt="${node.name}" style="width:28px;height:28px;border-radius:6px;flex-shrink:0;" />` : ''}
+            <span class="st-node-name">${node.name}</span>
+          </span>
           <span class="st-node-tier">T${node.tier} · ${status}</span>
         </div>
         <div class="st-node-desc">${node.desc}</div>
@@ -187,7 +193,7 @@ function renderStartSetup() {
   for (const cfg of Object.values(TALISMAN_CONFIGS)) {
     const btn = document.createElement('button');
     btn.className = `pick-opt ${selectedTalisman === cfg.id ? 'selected' : ''}`;
-    btn.innerHTML = `<div class="pick-opt-title">${cfg.name}</div><div class="pick-opt-sub">${cfg.desc}</div>`;
+    btn.innerHTML = `<div class="pick-opt-title" style="display:flex;align-items:center;gap:6px;">${cfg.iconImg ? `<img src="${cfg.iconImg}" alt="${cfg.name}" style="width:24px;height:24px;border-radius:5px;flex-shrink:0;" />` : ''}<span>${cfg.name}</span></div><div class="pick-opt-sub">${cfg.desc}</div>`;
     btn.onclick = () => { selectedTalisman = cfg.id; renderStartSetup(); };
     talismanPicker.appendChild(btn);
   }
@@ -586,15 +592,17 @@ function syncHud() {
   for (const h of engine.heroes) {
     const btn = document.createElement('button');
     const ready = !h.dead && h.rage >= 100;
-    const elIcon = h.elementBullet ? ELEMENT_BULLETS[h.elementBullet].icon : '';
+    const elCfg = h.elementBullet ? ELEMENT_BULLETS[h.elementBullet] : null;
     const skillCnt = h.skills ? h.skills.size : 0;
-    const badge = elIcon || (skillCnt > 0 ? `🌿${skillCnt}` : '树');
+    const badge = elCfg
+      ? (elCfg.iconImg ? `<img src="${elCfg.iconImg}" alt="${elCfg.name}" style="width:15px;height:15px;border-radius:3px;display:block;" />` : elCfg.icon)
+      : (skillCnt > 0 ? `🌿${skillCnt}` : '树');
     btn.className = `ult-slot ${ready ? 'ready' : ''} ${h.dead ? 'dead' : ''}`;
     btn.title = ready ? '点击释放大招' : '点击查看灵将技能树与属性弹道';
     btn.innerHTML = `
       <div class="ult-rage-bg" style="height:${Math.min(100, h.rage)}%"></div>
       <span class="ult-badge-mini">${badge}</span>
-      <img class="ult-avatar" src="./assets/sprites/hero_${h.id}.png?v=3" alt="${h.cfg.short}" />
+      <img class="ult-avatar" src="./assets/sprites/hero_${h.id}.png?v=4" alt="${h.cfg.short}" />
       <span class="ult-tier">${h.dead ? `${Math.ceil(h.reviveTimer)}s` : `${'★'.repeat(h.tier)}${skillCnt > 0 ? `·${skillCnt}` : ''}`}</span>
     `;
     btn.onclick = () => {

@@ -5,6 +5,7 @@ export const ELEMENT_BULLETS = {
     id: 'fire',
     name: '冥火弹',
     icon: '🔥',
+    iconImg: './assets/skills/elem_fire.png',
     color: '#ff6b3d',
     glow: 'rgba(255, 107, 61, 0.45)',
     desc: '普攻染炽红火尾，命中挂灼烧并在 44px 内爆燃（+28% 范围伤）',
@@ -13,6 +14,7 @@ export const ELEMENT_BULLETS = {
     id: 'thunder',
     name: '阴雷弹',
     icon: '⚡',
+    iconImg: './assets/skills/elem_thunder.png',
     color: '#f5d26b',
     glow: 'rgba(245, 210, 107, 0.45)',
     desc: '普攻带紫金电弧，命中 35% 触发连锁落雷跳 2 敌（+45%伤）并麻痹',
@@ -21,6 +23,7 @@ export const ELEMENT_BULLETS = {
     id: 'frost',
     name: '寒煞弹',
     icon: '❄️',
+    iconImg: './assets/skills/elem_frost.png',
     color: '#6be4ff',
     glow: 'rgba(107, 228, 255, 0.45)',
     desc: '普攻化冰青霜刃，命中减速 35%，叠满 3 层寒霜冻结目标 1.2s',
@@ -29,6 +32,7 @@ export const ELEMENT_BULLETS = {
     id: 'soul',
     name: '勾魂弹',
     icon: '👻',
+    iconImg: './assets/skills/elem_soul.png',
     color: '#7cb8ff',
     glow: 'rgba(124, 184, 255, 0.45)',
     desc: '普攻附幽蓝魂链，必叠 1 层【勾魂】，满层触发斩杀/真伤并溅射',
@@ -92,6 +96,16 @@ export const HERO_SKILL_TREES = {
     { id: 'U09_T3', heroId: 'U09', tier: 3, branch: 'X', requiresAny: ['U09_T2'], name: '九尾焚天·极', desc: '大招狐火增至 16 团错峰齐射，命中满层灼烧触发尸爆' },
   ],
 };
+
+export function getSkillNodeIcon(nodeId) {
+  return nodeId ? `./assets/skills/skill_${nodeId}.png` : '';
+}
+
+for (const nodes of Object.values(HERO_SKILL_TREES)) {
+  for (const node of nodes) {
+    node.iconImg = getSkillNodeIcon(node.id);
+  }
+}
 
 export function getHeroSkillTree(heroId) {
   return HERO_SKILL_TREES[heroId] || [];
