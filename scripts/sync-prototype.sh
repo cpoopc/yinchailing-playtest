@@ -19,11 +19,14 @@ mkdir -p -- "$site_dir"
 rsync -r --delete --delete-excluded \
   --exclude='.*' \
   --exclude='/js/dev.js' \
+  --exclude='/js/dev/***' \
   --include='/index.html' \
+  --include='/tokens.css' \
   --include='/style.css' \
   --include='/meta.css' \
   --include='/js/' \
-  --include='/js/*.js' \
+  --include='/js/**/' \
+  --include='/js/**.js' \
   --include='/assets/***' \
   --exclude='*' \
   "$source_dir/" "$site_dir/"

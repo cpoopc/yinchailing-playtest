@@ -1,0 +1,334 @@
+import {
+  FACTIONS, TOWER_CONFIGS, TALISMAN_CONFIGS,
+  EXP_THRESHOLDS, TABOO_CARDS, ARTIFACT_CARDS,
+} from '../data/config.js';
+import { HERO_PROJECTILE_PROFILES } from '../gameplay/battle/combat-mechanics.js';
+import { ELEMENT_BULLETS } from '../data/skill-tree.js';
+
+const TOWER_ROLES = { censer: '群体减速', lantern: '攻速回怒', bell: '震退打断' };
+const FLAME_ICON = '<svg class="hud-icon" aria-hidden="true"><use href="#icon-flame"/></svg>';
+
+function towerThumb(type) {
+  return `<img class="tower-thumb" src="./assets/sprites/tower_${type}.png" alt="" />`;
+}
+
+function towerStats(type, level) {
+  const cfg = TOWER_CONFIGS[type];
+  const i = level - 1;
+  if (type === 'censer') return `冻伤 ${cfg.dmg[i]} · 减速 ${Math.round(cfg.slow[i] * 100)}%`;
+  if (type === 'lantern') return `攻速 +${Math.round(cfg.aspdBuff[i] * 100)}% · 回怒 +${cfg.ragePerTick[i]}`;
+  return `伤害 ${cfg.dmg[i]} · 击退 ${cfg.knockback[i]}格`;
+}
+
+export function createTowerHudUI({
+  engine, sfx, surface,
+  onOpenSkillTree, onSyncMonsterCapsule, onRenderStats,
+}) {
+  const waveText = document.getElementById('wave-text');
+  const soulfireText = document.getElementById('soulfire-text');
+  const levelText = document.getElementById('level-text');
+  const expText = document.getElementById('exp-text');
+  const expBarFill = document.getElementById('exp-bar-fill');
+  const wallBarFill = document.getElementById('wall-bar-fill');
+  const wallHpText = document.getElementById('wall-hp-text');
+  const synergyStrip = document.getElementById('synergy-strip');
+  const artifactStrip = document.getElementById('artifact-strip');
+  const ultBar = document.getElementById('ult-bar');
+
+  const btnPause = document.getElementById('btn-pause');
+  const pauseIcon = btnPause.querySelector('use');
+  const btnSpeed = document.getElementById('btn-speed');
+  const btnTalisman = document.getElementById('btn-talisman');
+  const talismanNameEl = document.getElementById('talisman-name');
+  const talismanCountEl = document.getElementById('talisman-count');
+  const btnAutoUlt = document.getElementById('btn-auto-ult');
+
+  const toastBanner = document.getElementById('toast-banner');
+  const towerMenu = document.getElementById('tower-menu');
+  const towerMenuTitle = document.getElementById('tower-menu-title');
+  const towerMenuBody = document.getElementById('tower-menu-body');
+  const towerMenuClose = document.getElementById('tower-menu-close');
+
+  const ultSlots = new Map();
+  let activeTowerSlotId = null;
+  let previewTowerType = null;
+
+  function showToast(msg) {
+    if (!surface.isBattleActive() || surface.hasBattlePanel()
+      || surface.getCurrent() === surface.elements.intelBanner
+      || surface.getCurrent() === surface.elements.monsterCapsule) return;
+    toastBanner.textContent = msg;
+    surface.set(toastBanner);
+    surface.setTimer(() => surface.set(null), 2300);
+  }
+
+  function syncPauseButton() {
+    const manualPause = surface.isManualPaused();
+    btnPause.setAttribute('aria-pressed', String(manualPause));
+    pauseIcon.setAttribute('href', manualPause ? '#icon-play' : '#icon-pause');
+    btnPause.title = manualPause ? '取消手动暂停' : '手动暂停';
+  }
+
+  btnPause.onclick = () => {
+    if (!surface.isBattleActive()) return;
+    const manualPause = surface.toggleManualPause();
+    syncPauseButton();
+    if (manualPause) showToast('已暂停');
+    else if (surface.getCurrent() === toastBanner && toastBanner.textContent === '已暂停') surface.set(null);
+  };
+
+  btnSpeed.onclick = () => {
+    sfx.woodblock(600);
+    engine.speed = engine.speed === 1 ? 2 : 1;
+    btnSpeed.textContent = `${engine.speed}x`;
+    btnSpeed.classList.toggle('active', engine.speed === 2);
+    btnSpeed.setAttribute('aria-pressed', String(engine.speed === 2));
+  };
+
+  function syncAutoUltButton() {
+    btnAutoUlt.classList.toggle('active', engine.autoUlt);
+    btnAutoUlt.setAttribute('aria-pressed', String(engine.autoUlt));
+    btnAutoUlt.textContent = `自动开大 · ${engine.autoUlt ? '开' : '关'}`;
+  }
+
+  btnAutoUlt.onclick = () => {
+    engine.autoUlt = !engine.autoUlt;
+    syncAutoUltButton();
+  };
+
+  btnTalisman.onclick = () => {
+    if (engine.castTalisman()) sfx.ultCast();
+    syncHud();
+  };
+
+  towerMenuClose.onclick = () => surface.set(null);
+
+  function renderTowerBuild(tower, builtCount) {
+    towerMenuTitle.textContent = `敕建战术条 · 机关 ${builtCount}/${engine.maxTowers}`;
+    const atLimit = builtCount >= engine.maxTowers;
+    const choices = Object.values(TOWER_CONFIGS).map(cfg => {
+      const cost = engine.getTowerCost(cfg.id, 0);
+      return `
+        <button type="button" class="tower-option ${atLimit || engine.soulfire < cost ? 'unavailable' : ''}"
+          data-tower="${cfg.id}" aria-pressed="false">
+          ${towerThumb(cfg.id)}
+          <span class="tower-opt-name">${cfg.name}</span>
+          <span class="tower-opt-range" aria-label="射程 ${cfg.range} 格">${cfg.range}格</span>
+          <span class="tower-opt-desc">${TOWER_ROLES[cfg.id]}</span>
+          <span class="tower-opt-cost" aria-label="消耗 ${cost} 魂火">${FLAME_ICON}${cost}</span>
+        </button>
+      `;
+    }).join('');
+    towerMenuBody.innerHTML = `
+      <div class="tower-options">${choices}</div>
+      <button type="button" class="tower-confirm" disabled>${atLimit ? '机关已满 · 可升级已建机关' : '选择机关预览射程'}</button>
+    `;
+
+    const confirm = towerMenuBody.querySelector('.tower-confirm');
+    const cards = towerMenuBody.querySelectorAll('[data-tower]');
+    function buildSelected() {
+      if (surface.getCurrent() !== towerMenu || activeTowerSlotId !== tower.id || !previewTowerType) return;
+      const type = previewTowerType;
+      if (engine.getBuiltTowerCount() >= engine.maxTowers || engine.soulfire < engine.getTowerCost(type, 0)) return;
+      surface.set(null);
+      engine.buildOrUpgradeTower(tower.id, type);
+    }
+    for (const card of cards) {
+      card.onclick = () => {
+        const type = card.dataset.tower;
+        if (previewTowerType === type) {
+          buildSelected();
+          return;
+        }
+        previewTowerType = type;
+        for (const choice of cards) {
+          choice.setAttribute('aria-pressed', String(choice === card));
+        }
+        const cost = engine.getTowerCost(type, 0);
+        confirm.disabled = atLimit || engine.soulfire < cost;
+        const action = atLimit ? '机关已达上限' : confirm.disabled ? '魂火不足' : '确认建造';
+        confirm.innerHTML = `${FLAME_ICON}${cost} · ${action}`;
+      };
+    }
+    confirm.onclick = buildSelected;
+  }
+
+  function renderTowerUpgrade(tower) {
+    const { type, level } = tower;
+    const cfg = TOWER_CONFIGS[type];
+    const maxed = level >= cfg.costs.length;
+    const cost = maxed ? 0 : engine.getTowerCost(type, level);
+    const canUpgrade = engine.soulfire >= cost;
+    towerMenuTitle.textContent = `敕建战术条 · 射程 ${cfg.range}格`;
+    towerMenuBody.innerHTML = `
+      <div class="tower-upgrade-card">
+        ${towerThumb(type)}
+        <div class="tower-current">
+          <strong>${cfg.name} Lv.${level}</strong>
+          <span>${towerStats(type, level)}</span>
+        </div>
+        <div class="tower-upgrade-diff">
+          ${maxed ? `<strong class="tower-maxed"><span class="tower-maxed-seal">满阶</span>已圆满</strong>${type === 'bell' ? '<span>震断蓄力</span>' : ''}`
+            : `<strong>Lv.${level} → Lv.${level + 1}</strong><span>${towerStats(type, level + 1)}</span>`}
+        </div>
+        ${maxed ? '' : `<button type="button" id="btn-do-upgrade" class="tower-upgrade-action" ${canUpgrade ? '' : 'disabled'}>
+          ${canUpgrade ? '升级' : '魂火不足'}<span>${FLAME_ICON}${cost}</span>
+        </button>`}
+      </div>
+    `;
+    const upgrade = towerMenuBody.querySelector('#btn-do-upgrade');
+    if (upgrade) {
+      upgrade.onclick = () => {
+        if (activeTowerSlotId !== tower.id || engine.soulfire < engine.getTowerCost(type, tower.level)) return;
+        surface.set(null);
+        engine.buildOrUpgradeTower(tower.id);
+      };
+    }
+  }
+
+  function openTowerMenu(slotId) {
+    const tower = engine.towers.find(t => t.id === slotId);
+    if (!tower) return;
+    activeTowerSlotId = slotId;
+    previewTowerType = tower.type;
+    if (tower.type) renderTowerUpgrade(tower);
+    else renderTowerBuild(tower, engine.getBuiltTowerCount());
+    surface.set(towerMenu);
+    towerMenuClose.focus({ preventScroll: true });
+  }
+
+  function syncUltSlots() {
+    for (const [hero, slot] of ultSlots) {
+      if (!engine.heroes.includes(hero)) {
+        slot.button.remove();
+        ultSlots.delete(hero);
+      }
+    }
+    for (const h of engine.heroes) {
+      if (!ultSlots.has(h)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ult-slot';
+        button.style.setProperty('--faction-color', FACTIONS[h.cfg.faction].color);
+        const projectile = HERO_PROJECTILE_PROFILES[h.id]?.label ?? '';
+        button.innerHTML = `
+          <span class="ult-rage-bg"></span>
+          <img class="ult-avatar" src="./assets/sprites/hero_${h.id}.png?v=4" alt="" />
+          <span class="ult-badge-mini">${projectile}</span>
+          <span class="ult-tier"></span>
+          <span class="ult-seal" aria-hidden="true">敕</span>
+        `;
+        button.onclick = () => {
+          if (engine.state === 'playing' && engine.castHeroUlt(h)) {
+            sfx.ultCast();
+            syncUltSlots();
+          } else {
+            onOpenSkillTree(h, button);
+          }
+        };
+        ultBar.appendChild(button);
+        ultSlots.set(h, {
+          button, projectile,
+          rage: button.querySelector('.ult-rage-bg'),
+          tier: button.querySelector('.ult-tier'),
+        });
+      }
+      const { button, projectile, rage, tier } = ultSlots.get(h);
+      const ready = !h.dead && h.rage >= 100;
+      const skillCount = h.skills?.size ?? 0;
+      const element = ELEMENT_BULLETS[h.elementBullet]?.name;
+      const action = ready && engine.state === 'playing' ? '释放大招' : '查看技能树';
+      const label = [h.cfg.name, projectile, element, action].filter(Boolean).join(' · ');
+      button.classList.toggle('ready', ready);
+      button.classList.toggle('dead', h.dead);
+      if (button.title !== label) {
+        button.title = label;
+        button.setAttribute('aria-label', label);
+      }
+      rage.style.height = `${Math.min(100, h.rage)}%`;
+      const rank = h.dead ? `${Math.ceil(h.reviveTimer)}s` : `${'★'.repeat(h.tier)}${skillCount > 0 ? `·${skillCount}` : ''}`;
+      if (tier.textContent !== rank) tier.textContent = rank;
+    }
+  }
+
+  function syncHud() {
+    const totalWaves = engine.waves?.length || 10;
+    const thresholds = engine.expThresholds || EXP_THRESHOLDS;
+    waveText.textContent = `第 ${engine.waveIndex + 1} / ${totalWaves} 波`;
+    soulfireText.textContent = engine.soulfire;
+    const need = thresholds[Math.min(engine.level - 1, thresholds.length - 1)];
+    levelText.textContent = `引魂 Lv.${engine.level}`;
+    expText.textContent = `${Math.floor(engine.exp)} / ${need}`;
+    expBarFill.style.width = `${Math.min(100, (engine.exp / need) * 100)}%`;
+
+    wallHpText.textContent = `${engine.wallHp} / ${engine.wallMaxHp}`;
+    const wallRatio = Math.max(0, engine.wallHp / Math.max(1, engine.wallMaxHp));
+    wallBarFill.style.width = `${wallRatio * 100}%`;
+    wallBarFill.parentElement?.classList.toggle('danger', wallRatio > 0 && wallRatio <= 0.35);
+
+    onSyncMonsterCapsule();
+    if (surface.getCurrent() === surface.elements.statsPopover) {
+      onRenderStats();
+    }
+    // 羁绊条
+    const syn = engine.getSynergies();
+    synergyStrip.innerHTML = '';
+    for (const [k, count] of Object.entries(syn)) {
+      if (count <= 0) continue;
+      const f = FACTIONS[k];
+      const span = document.createElement('span');
+      span.className = `chip ${count >= 2 ? 'active' : ''}`;
+      span.textContent = `${f.name} ${count}`;
+      span.title = count >= 3 ? f.desc3 : f.desc2;
+      synergyStrip.appendChild(span);
+    }
+
+    // 法宝与禁忌标签
+    artifactStrip.innerHTML = '';
+    for (const aid of engine.artifacts) {
+      const a = ARTIFACT_CARDS.find(x => x.id === aid);
+      if (!a) continue;
+      const span = document.createElement('span');
+      span.className = 'chip active';
+      span.textContent = `✦${a.name.slice(0, 4)}`;
+      span.title = a.desc;
+      artifactStrip.appendChild(span);
+    }
+    for (const tid of engine.taboos) {
+      const t = TABOO_CARDS.find(x => x.id === tid);
+      if (!t) continue;
+      const span = document.createElement('span');
+      span.className = 'chip taboo';
+      span.textContent = `🩸${t.name}`;
+      span.title = `${t.pro} / ${t.con}`;
+      artifactStrip.appendChild(span);
+    }
+
+    syncUltSlots();
+
+    // 镇魂符按钮
+    const tCfg = TALISMAN_CONFIGS[engine.talismanId];
+    talismanNameEl.textContent = engine.talismanCd > 0 ? `${Math.ceil(engine.talismanCd)}s` : tCfg.short;
+    talismanCountEl.textContent = `×${engine.talismanCount}`;
+    btnTalisman.disabled = engine.talismanCount <= 0 || engine.talismanCd > 0 || engine.state !== 'playing';
+  }
+
+  return {
+    openTowerMenu,
+    showToast,
+    syncHud,
+    syncPauseButton,
+    syncAutoUltButton,
+    resetSpeedButton() {
+      btnSpeed.textContent = '1x';
+      btnSpeed.classList.remove('active');
+      btnSpeed.setAttribute('aria-pressed', 'false');
+    },
+    getActiveTowerSlotId: () => activeTowerSlotId,
+    getPreviewTowerType: () => previewTowerType,
+    clearTowerState() {
+      activeTowerSlotId = null;
+      previewTowerType = null;
+    },
+  };
+}

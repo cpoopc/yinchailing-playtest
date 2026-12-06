@@ -1,0 +1,97 @@
+/* 黑漆描金 · 阴司官署 */
+:root {
+  /* 色板 */
+  --bg-deep: #07080a;
+  --bg-ink: #0a0b0d;
+  --bg-panel: #13151a;
+  --bg-elevated: #181b22;
+  --gold-subtle: rgba(230, 190, 106, 0.34);
+  --gold-dim: rgba(230, 190, 106, 0.32);
+  --gold-line: rgba(230, 190, 106, 0.54);
+  --text-main: #ece6d8;
+  --text-muted: #a6a095;
+  --vermilion: #c42d27;
+  --vermilion-bright: #e04238;
+  --cinnabar: #d9382e;
+  --gold: #e6be6a;
+  --gold-bright: #f7dc94;
+  --ghost-green: #4ee2c0;
+  --spirit-blue: #58b8ff;
+  --epic-purple: #b084f5;
+  --taboo-red: #ff5c77;
+  --antique-gold: #c99b49;
+
+  /* 字体 */
+  --seal-font: "Songti SC", "STSong", "Noto Serif SC", "Noto Serif CJK SC", "Kaiti SC", serif;
+  --ui-font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+
+  /* 漆面纹理与描金 */
+  --paper-fibers: linear-gradient(155deg, rgba(255, 248, 225, 0.04) 0%, transparent 32%, transparent 100%),
+    repeating-linear-gradient(176deg, rgba(230, 190, 106, 0.016) 0 1px, transparent 1px 9px);
+  --fret-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h9V2H3v3h3M12 7h11V2h-6v3h3' fill='none' stroke='%23e6be6a' stroke-opacity='.26' stroke-width='1'/%3E%3C/svg%3E");
+  --blueprint-grid: repeating-linear-gradient(0deg, rgba(230, 190, 106, 0.035) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(90deg, rgba(230, 190, 106, 0.035) 0 1px, transparent 1px 16px);
+  --ink-panel: radial-gradient(ellipse at 22% 0%, rgba(230, 190, 106, 0.09), transparent 62%),
+    linear-gradient(170deg, var(--bg-elevated) 0%, var(--bg-panel) 56%, #0b0c10 100%);
+  --inset-gold: inset 0 1px 0 rgba(255, 248, 225, 0.08),
+    inset 0 0 0 1px rgba(7, 8, 10, 0.92),
+    inset 0 0 0 2px rgba(230, 190, 106, 0.18);
+  --lacquer-button: linear-gradient(180deg, #1b1e26 0%, var(--bg-panel) 52%, #0d0f13 100%);
+  --seal-face: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, transparent 45%),
+    radial-gradient(ellipse at 25% 10%, rgba(247, 220, 148, 0.18), transparent 62%),
+    linear-gradient(166deg, var(--vermilion-bright) 0%, var(--vermilion) 56%, #851a15 100%);
+  --seal-edge: inset 0 0 0 1px #4f100d,
+    inset 0 0 0 2px rgba(247, 220, 148, 0.42),
+    inset 0 -2px 0 rgba(56, 10, 9, 0.65),
+    0 2px 8px rgba(0, 0, 0, 0.72),
+    0 0 12px rgba(196, 45, 39, 0.28);
+  --corner-mark: linear-gradient(currentColor, currentColor) left top / 100% 1px,
+    linear-gradient(currentColor, currentColor) left top / 1px 100%,
+    linear-gradient(currentColor, currentColor) left bottom 3px / 65% 1px,
+    linear-gradient(currentColor, currentColor) right 3px top / 1px 65%;
+
+  /* 主城色板与漆面 */
+  --meta-gold-bright: #f7d998;
+  --meta-gold-dim: #947341;
+  --meta-vermilion-bright: #ff8b79;
+  --meta-muted: #c4b9a6;
+  --meta-line: #5e4b2f;
+  --meta-lacquer: linear-gradient(165deg, #20232c, var(--bg-panel) 55%, var(--bg-ink));
+  --town-card-surface: radial-gradient(ellipse at 18% 0%, rgba(185, 155, 88, 0.12), transparent 65%),
+    var(--meta-lacquer);
+  --meta-inner-gold: inset 0 1px 0 rgba(244, 220, 166, 0.22), inset 0 0 0 1px rgba(178, 150, 95, 0.18);
+  --meta-seal-bg: radial-gradient(ellipse at 50% 0%, rgba(217, 56, 46, 0.66), transparent 78%),
+    linear-gradient(166deg, #942820 0%, #611912 64%, #220f10 100%);
+  --meta-corners: linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) left top / 9px 1px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) left top / 1px 9px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) right top / 9px 1px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) right top / 1px 9px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) left bottom / 9px 1px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) left bottom / 1px 9px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) right bottom / 9px 1px no-repeat,
+    linear-gradient(rgba(232, 207, 160, 0.64), rgba(232, 207, 160, 0.64)) right bottom / 1px 9px no-repeat;
+
+  /* 圆角 */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 6px;
+
+  /* 叠层 */
+  --z-behind: -1;
+  --z-base: 0;
+  --z-local-content: 1;
+  --z-local-detail: 2;
+  --z-local-panel: 3;
+  --z-local-controls: 4;
+  --z-local-badge: 5;
+  --z-stage-chips: 6;
+  --z-battle-hud: 15;
+  --z-battle-stats: 18;
+  --z-battle-guide: 19;
+  --z-town: 25;
+  --z-battle-modal: 30;
+  --z-town-sheet: 40;
+  --z-town-toast: 50;
+}
