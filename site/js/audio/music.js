@@ -4,6 +4,7 @@ const TRACKS = {
   city: { file: 'city.mp3', loop: true },
   ch1: { file: 'village.mp3', loop: true },
   ch2: { file: 'ghost-ferry.mp3', loop: true },
+  ch3: { file: 'ghost-ferry.mp3', loop: true },
   victory: { file: 'victory.mp3', loop: false },
   defeat: { file: 'defeat.mp3', loop: false },
 };

@@ -1,5 +1,5 @@
 import { getChapter, getChapterSummaryList } from './data/chapters.js';
-import { createMetaStore } from './gameplay/meta/store.js';
+import { createGameBackend, createLocalBackend, resolveBackendConfig } from './gameplay/meta/backend.js';
 import { createMetaUI } from './meta/meta-ui.js';
 import { BattleEngine } from './engine/battle-engine.js';
 import { BattleRenderer } from './renderer/battle-renderer.js';
@@ -55,7 +55,11 @@ const engine = new BattleEngine({
   onHudDirty: () => { hudDirty = true; },
 });
 
-const metaStore = createMetaStore();
+const backendConfig = resolveBackendConfig();
+const localBackend = backendConfig.mode === 'remote' ? createLocalBackend() : undefined;
+const gameBackend = createGameBackend({ ...backendConfig, localBackend });
+const metaStore = gameBackend.store ?? localBackend.store;
+window.__YCL_BACKEND__ = gameBackend;
 const metaUI = createMetaUI({
   mountEl: gameShell,
   store: metaStore,

@@ -9,15 +9,48 @@ function isRiverFogEffective(engine) {
   return engine.riverFogActive && !(engine.chapter.mechanics?.lanternClearsFog && hasLantern);
 }
 
+// Battle time resets with the engine and stops during drafts, pauses, and hit stop.
+const gustCycleAt = (time, interval) => Math.floor((time + 1e-9) / interval);
+
+export function isSoulGustActive(engine) {
+  const gust = engine.chapter.mechanics?.soulGust;
+  if (!gust) return false;
+  const cycle = gustCycleAt(engine.time, gust.interval);
+  return cycle > 0 && engine.time + 1e-9 < cycle * gust.interval + gust.duration;
+}
+
+function hasSoulGustCounter(engine, gust) {
+  return engine.towers.some(tower => tower.type === gust.counterTower && tower.level > 0);
+}
+
+function effectiveSoulGust(engine) {
+  const gust = engine.chapter.mechanics?.soulGust;
+  return isSoulGustActive(engine) && !hasSoulGustCounter(engine, gust) ? gust : null;
+}
+
+function warnOnSoulGust(engine, dt) {
+  if (!isSoulGustActive(engine)) return;
+  const gust = engine.chapter.mechanics.soulGust;
+  if (gustCycleAt(engine.time - dt, gust.interval) === gustCycleAt(engine.time, gust.interval)) return;
+
+  engine.emitEncounterIntel('hazard', 'soul_gust');
+  const countered = hasSoulGustCounter(engine, gust);
+  engine.playWarning(countered ? 'censer' : 'fog');
+  engine.toast(countered ? '残桥阴风刮起，寒阴香炉已平息阴风。' : '残桥阴风刮起，敌方移速提高，灵将攻速降低。');
+}
+
 export function getChapterEnemySpeedMult(engine) {
-  return isRiverFogEffective(engine) ? (engine.chapter.mechanics?.fogEnemySpeedMult || 1.0) : 1.0;
+  const fogMult = isRiverFogEffective(engine) ? (engine.chapter.mechanics?.fogEnemySpeedMult || 1.0) : 1.0;
+  return fogMult * (effectiveSoulGust(engine)?.enemySpeedMult ?? 1.0);
 }
 
 export function getChapterEnvMods(engine, hero) {
   const fogEffective = isRiverFogEffective(engine);
-  const enemySpeedMult = fogEffective ? (engine.chapter.mechanics?.fogEnemySpeedMult || 1.0) : 1.0;
+  const fogMult = fogEffective ? (engine.chapter.mechanics?.fogEnemySpeedMult || 1.0) : 1.0;
+  const gust = effectiveSoulGust(engine);
+  const enemySpeedMult = fogMult * (gust?.enemySpeedMult ?? 1.0);
 
-  let heroAspdMult = 1.0;
+  let heroAspdMult = 1 - (gust?.heroAspdSlow ?? 0);
   if (fogEffective && engine.chapter.theme?.fogHeroAspdSlow > 0) {
     heroAspdMult *= 1 - engine.chapter.theme.fogHeroAspdSlow;
   }
@@ -38,6 +71,7 @@ export function triggerTideSurge(engine) {
 }
 
 export function updateChapterHazards(engine, dt) {
+  warnOnSoulGust(engine, dt);
   if (engine.chapter.theme?.hasRiverFog) {
     if (engine.riverFogActive) {
       engine.riverFogTimer -= dt;

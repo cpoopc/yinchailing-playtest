@@ -1,7 +1,7 @@
 import { drawDeathDissolve } from './motion/monster-motion.js';
 import { drawUltVfx } from './vfx/ult-backrow.js';
 import { drawProjectileSprite } from './vfx/proj-vfx.js';
-import { drawCommonEffect } from './vfx/common-vfx.js';
+import { drawCommonEffect, drawReactionBurstSprite } from './vfx/common-vfx.js';
 import { computeProjectileVisualPos, drawProjectileStyleOverlay } from './vfx/map-vfx.js';
 import { TAU, JADE, finite, positive, unit, traceDiamond } from './math.js';
 
@@ -285,6 +285,7 @@ export const vfxMethods = {
       if (drawCommonEffect(ctx, e, t, finite(nowSec))) continue;
       if (drawUltVfx(ctx, e, finite(nowSec))) continue;
       ctx.save();
+      const hasReactionSprite = e.kind === 'reaction_burst' && drawReactionBurstSprite(ctx, e, t);
       ctx.globalAlpha = t;
       if (e.kind === 'lightning' && Number.isFinite(e.tx) && Number.isFinite(e.ty)) {
         const mx1 = e.x * 0.65 + e.tx * 0.35 + (Math.random() - 0.5) * 18;
@@ -326,16 +327,93 @@ export const vfxMethods = {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(e.text, 0, 2);
+      } else if (e.kind === 'reaction_burst') {
+        const progress = 1 - t;
+        const maxR = positive(e.maxR || 80);
+        const rOuter = positive(maxR * (0.28 + progress * 0.72));
+
+        if (hasReactionSprite) {
+          ctx.restore();
+          continue;
+        }
+
+        const rInner = positive(maxR * (0.14 + progress * 0.56));
+        ctx.translate(e.x, e.y);
+
+        // 中心瞬闪光晕
+        if (t > 0.45) {
+          ctx.save();
+          ctx.globalAlpha = unit((t - 0.45) * 1.15);
+          const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, rOuter * 0.85);
+          halo.addColorStop(0, '#fff9e6');
+          halo.addColorStop(0.45, e.color || '#ff944d');
+          halo.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(0, 0, rOuter * 0.85, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 双色扩散冲击环
+        ctx.strokeStyle = e.color || '#ff944d';
+        ctx.lineWidth = positive(3.4 * t + 1.2);
+        ctx.beginPath();
+        ctx.arc(0, 0, rOuter, 0, TAU);
+        ctx.stroke();
+
+        ctx.strokeStyle = e.secondary || '#6be4ff';
+        ctx.lineWidth = positive(2.4 * t + 0.8);
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, rInner, progress * 2.2, progress * 2.2 + TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 8 道放射灵芒火花
+        ctx.strokeStyle = '#fff3d1';
+        ctx.lineWidth = positive(1.8 * t + 0.6);
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const ang = (i * TAU) / 8 + progress * 0.5;
+          const x0 = Math.cos(ang) * (rInner * 0.65);
+          const y0 = Math.sin(ang) * (rInner * 0.65);
+          const x1 = Math.cos(ang) * (rOuter * 1.06);
+          const y1 = Math.sin(ang) * (rOuter * 1.06);
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+        }
+        ctx.stroke();
       } else if (e.kind === 'impact') {
         this.drawImpact(ctx, e, t);
       } else if (e.kind === 'text') {
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-        ctx.strokeText(e.text, e.x, e.y);
-        ctx.fillStyle = e.color || '#fff';
-        ctx.fillText(e.text, e.x, e.y);
+        if (e.badge) {
+          const pop = t > 0.78 ? 1 + (1 - (t - 0.78) / 0.22) * 0.16 : 1;
+          ctx.translate(e.x, e.y);
+          ctx.scale(pop, pop);
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const measured = ctx.measureText ? ctx.measureText(e.text) : null;
+          const tw = Math.max(66, (measured?.width ?? String(e.text || '').length * 10) + 14);
+          ctx.fillStyle = 'rgba(18, 12, 16, 0.88)';
+          ctx.strokeStyle = e.color || '#ffd27d';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(-tw / 2, -10, tw, 20, 10);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fff8e8';
+          ctx.fillText(e.text, 0, 0.5);
+        } else {
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+          ctx.strokeText(e.text, e.x, e.y);
+          ctx.fillStyle = e.color || '#fff';
+          ctx.fillText(e.text, e.x, e.y);
+        }
       }
       ctx.restore();
     }

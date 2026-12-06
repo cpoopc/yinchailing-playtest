@@ -4,7 +4,24 @@ export function createStageInput({
   canvas, ctx, stageWrap, engine, surface,
   onOpenTowerMenu, onOpenMonsterCapsule,
 }) {
-  let dragState = null; // { heroUid, pointerId, x, y }
+  let dragState = null; // { heroUid, pointerId, x, y, hoverSlotId }
+
+  const HERO_PICK_RADIUS = 32;
+  const TOWER_TAP_RADIUS = 30;
+  const SLOT_MAGNET_RADIUS = 52;
+
+  function findNearestSlot(x, y, maxDist = SLOT_MAGNET_RADIUS) {
+    let nearestSlot = null;
+    let minD = maxDist;
+    for (const s of WORLD.HERO_SLOTS) {
+      const d = Math.hypot(x - s.x, y - s.y);
+      if (d < minD) {
+        minD = d;
+        nearestSlot = s;
+      }
+    }
+    return nearestSlot;
+  }
 
   // ---------- Canvas 自适应 ----------
   function resizeCanvas() {
@@ -30,6 +47,7 @@ export function createStageInput({
   // ---------- 战场点击与拖拽（子弹时间换位） ----------
   canvas.addEventListener('pointerdown', e => {
     if (!surface.isBattleActive() || !e.isPrimary || e.button !== 0 || dragState) return;
+    if (e.pointerType === 'touch' && e.cancelable) e.preventDefault();
     if (surface.hasBattlePanel()) {
       surface.set(null);
       return;
@@ -38,19 +56,26 @@ export function createStageInput({
 
     if (engine.state === 'playing') {
       for (const h of engine.heroes) {
-        if (!h.dead && Math.hypot(pos.x - h.x, pos.y - h.y) <= 28) {
+        if (!h.dead && Math.hypot(pos.x - h.x, pos.y - h.y) <= HERO_PICK_RADIUS) {
           if (surface.getCurrent() === surface.elements.monsterCapsule) surface.set(null);
-          dragState = { heroUid: h.uid, pointerId: e.pointerId, x: pos.x, y: pos.y };
+          const hoverSlot = findNearestSlot(pos.x, pos.y);
+          dragState = {
+            heroUid: h.uid,
+            pointerId: e.pointerId,
+            x: pos.x,
+            y: pos.y,
+            hoverSlotId: hoverSlot?.id ?? null,
+          };
           engine.bulletTime = true;
           engine.uiBusy = true;
-          canvas.setPointerCapture(e.pointerId);
+          try { canvas.setPointerCapture(e.pointerId); } catch {}
           return;
         }
       }
     }
 
     for (const t of engine.towers) {
-      if (Math.hypot(pos.x - t.x, pos.y - t.y) <= 26) {
+      if (Math.hypot(pos.x - t.x, pos.y - t.y) <= TOWER_TAP_RADIUS) {
         onOpenTowerMenu(t.id);
         return;
       }
@@ -64,25 +89,22 @@ export function createStageInput({
 
   canvas.addEventListener('pointermove', e => {
     if (dragState?.pointerId !== e.pointerId) return;
+    if (e.cancelable) e.preventDefault();
     const pos = toWorldPos(e.clientX, e.clientY);
     dragState.x = pos.x;
     dragState.y = pos.y;
+    dragState.hoverSlotId = findNearestSlot(pos.x, pos.y)?.id ?? null;
   });
 
   function finishDrag(e) {
     if (dragState?.pointerId !== e.pointerId) return;
     const pos = toWorldPos(e.clientX, e.clientY);
-    let nearestSlot = null;
-    let minD = 44;
-    for (const s of WORLD.HERO_SLOTS) {
-      const d = Math.hypot(pos.x - s.x, pos.y - s.y);
-      if (d < minD) {
-        minD = d;
-        nearestSlot = s;
-      }
-    }
+    const nearestSlot = findNearestSlot(pos.x, pos.y);
     if (nearestSlot && e.type === 'pointerup' && engine.state === 'playing') {
       engine.swapHeroToSlot(dragState.heroUid, nearestSlot.id);
+    }
+    if (canvas.hasPointerCapture?.(e.pointerId)) {
+      try { canvas.releasePointerCapture(e.pointerId); } catch {}
     }
     dragState = null;
     engine.bulletTime = false;
@@ -94,6 +116,12 @@ export function createStageInput({
 
   return {
     getDragState: () => dragState,
-    clearDragState: () => { dragState = null; },
+    clearDragState: () => {
+      if (dragState && canvas.hasPointerCapture?.(dragState.pointerId)) {
+        try { canvas.releasePointerCapture(dragState.pointerId); } catch {}
+      }
+      dragState = null;
+      engine.bulletTime = false;
+    },
   };
 }

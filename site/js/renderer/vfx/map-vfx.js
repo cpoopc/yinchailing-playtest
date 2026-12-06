@@ -1,3 +1,5 @@
+import { isSoulGustActive } from '../../gameplay/battle/chapters/hazards.js';
+
 const TAU = Math.PI * 2;
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
 const phaseTime = (t) => finite(t) % 86400;
@@ -318,19 +320,43 @@ function drawFlankCurrent(ctx, engine, t, left, right, riverHeight) {
   ctx.stroke();
 }
 
+function drawBridgeAtmosphere(ctx, engine, time, w, h) {
+  ctx.fillStyle = engine.chapter?.theme?.fogColor || 'rgba(106,24,41,0.34)';
+  ctx.globalAlpha = 0.24;
+  ctx.fillRect(0, 0, w, h);
+
+  if (!isSoulGustActive(engine)) return;
+  const counterTower = engine.chapter?.mechanics?.soulGust?.counterTower || 'censer';
+  const countered = Array.isArray(engine.towers) && engine.towers.some(t => t.type === counterTower && t.level > 0);
+  ctx.strokeStyle = countered ? 'rgba(123, 227, 208, 0.34)' : 'rgba(239, 171, 88, 0.56)';
+  ctx.lineWidth = countered ? 1.1 : 1.8;
+  ctx.globalAlpha = countered ? 0.42 : 0.78;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const progress = ((time * (countered ? 0.55 : 1.15) + i * 0.13) % 1);
+    const x = -40 + progress * (w + 80);
+    const y = 64 + ((i * 63) % Math.max(120, h - 140)) + Math.sin(time * 2.4 + i) * 6;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (countered ? 22 : 38), y - 6);
+  }
+  ctx.stroke();
+}
+
 // Draw after the base backdrop and before terrain overlays, actors and HUD.
 export function drawChapterAmbientVfx(ctx, engine, t, world) {
   const chapter = engine?.chapterId ?? engine?.chapter?.id ?? 'ch1';
   const w = world?.W;
   const h = world?.H;
-  if (!engine || (chapter !== 'ch1' && chapter !== 'ch2')
+  if (!engine || (chapter !== 'ch1' && chapter !== 'ch2' && chapter !== 'ch3')
       || !Number.isFinite(w) || w <= 0 || !Number.isFinite(h) || h <= 0) return;
 
   const time = phaseTime(t);
-  const paint = getAmbientPaint(ctx, chapter);
+  const paint = chapter === 'ch3' ? null : getAmbientPaint(ctx, chapter);
   ctx.save();
   if (chapter === 'ch1') {
     drawVillage(ctx, engine, time, w, h, paint);
+  } else if (chapter === 'ch3') {
+    drawBridgeAtmosphere(ctx, engine, time, w, h);
   } else {
     const left = world.ROAD_LEFT;
     const right = world.ROAD_RIGHT;

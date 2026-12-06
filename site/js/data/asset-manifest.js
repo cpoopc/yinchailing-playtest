@@ -1,8 +1,10 @@
 // Paths resolve relative to the prototype root. Tiers describe when to queue assets.
-// Chapter 2 art and music belong in the chapter-selection queue; audio follows user unlock.
+// Chapter 2 and 3 art and music belong in the chapter-selection queue.
+// Audio follows user unlock.
 export const ASSET_MANIFEST = {
   backgrounds: {
     ch2: { src: './assets/bg-ferry.jpg', preload: 'lazy' },
+    ch3: { src: './assets/bg-bridge.jpg', preload: 'lazy' },
     town: { src: './assets/bg-town-hub.jpg', preload: 'boot' },
     ch1: { src: './assets/bg-village.jpg', preload: 'battle' },
   },
@@ -20,6 +22,9 @@ export const ASSET_MANIFEST = {
   monsters: {
     assassin: { src: './assets/sprites/monster_assassin.png', preload: 'battle' },
     boss: { src: './assets/sprites/monster_boss.png', preload: 'battle' },
+    bridge_judge: { src: './assets/sprites/monster_bridge_judge.png', preload: 'lazy' },
+    bridge_thrall: { src: './assets/sprites/monster_bridge_thrall.png', preload: 'lazy' },
+    bridge_warden: { src: './assets/sprites/monster_bridge_warden.png', preload: 'lazy' },
     bride: { src: './assets/sprites/monster_bride.png', preload: 'lazy' },
     drowned: { src: './assets/sprites/monster_drowned.png', preload: 'lazy' },
     elite: { src: './assets/sprites/monster_elite.png', preload: 'battle' },
@@ -100,16 +105,31 @@ export const ASSET_MANIFEST = {
     proj_foxfire: { src: './assets/vfx/proj_foxfire.png', preload: 'lazy' },
     proj_soup: { src: './assets/vfx/proj_soup.png', preload: 'lazy' },
     proj_sword: { src: './assets/vfx/proj_sword.png', preload: 'lazy' },
+    react_melt: { src: './assets/vfx/fx_react_melt.png', preload: 'lazy' },
+    react_melt_sheet: { src: './assets/vfx/fx_react_melt_sheet.png', preload: 'lazy' },
+    react_melt_ground: { src: './assets/vfx/fx_react_melt_ground.png', preload: 'lazy' },
+    react_thunder: { src: './assets/vfx/fx_react_thunder.png', preload: 'lazy' },
+    react_thunder_sheet: { src: './assets/vfx/fx_react_thunder_sheet.png', preload: 'lazy' },
+    react_thunder_ground: { src: './assets/vfx/fx_react_thunder_ground.png', preload: 'lazy' },
+    react_crack: { src: './assets/vfx/fx_react_crack.png', preload: 'lazy' },
+    react_crack_sheet: { src: './assets/vfx/fx_react_crack_sheet.png', preload: 'lazy' },
+    react_crack_ground: { src: './assets/vfx/fx_react_crack_ground.png', preload: 'lazy' },
+    react_blaze: { src: './assets/vfx/fx_react_blaze.png', preload: 'lazy' },
+    react_blaze_sheet: { src: './assets/vfx/fx_react_blaze_sheet.png', preload: 'lazy' },
+    react_blaze_ground: { src: './assets/vfx/fx_react_blaze_ground.png', preload: 'lazy' },
     ult_bagua_array: { src: './assets/vfx/ult_bagua_array.png', preload: 'lazy' },
     ult_ghost_gate: { src: './assets/vfx/ult_ghost_gate.png', preload: 'lazy' },
     ult_judge_brush: { src: './assets/vfx/ult_judge_brush.png', preload: 'lazy' },
     ult_mask: { src: './assets/vfx/ult_mask.png', preload: 'lazy' },
+    ult_mask_ring: { src: './assets/vfx/ult_mask_ring.png', preload: 'lazy' },
     ult_ninetails: { src: './assets/vfx/ult_ninetails.png', preload: 'lazy' },
+    ult_ninetails_tail: { src: './assets/vfx/ult_ninetails_tail.png', preload: 'lazy' },
     ult_paper_burst: { src: './assets/vfx/ult_paper_burst.png', preload: 'lazy' },
     ult_ribbon: { src: './assets/vfx/ult_ribbon.png', preload: 'lazy' },
     ult_stele: { src: './assets/vfx/ult_stele.png', preload: 'lazy' },
     ult_wangchuan: { src: './assets/vfx/ult_wangchuan.png', preload: 'lazy' },
     front_axe_cleave: { src: './assets/vfx/vfx_U01_axe_cleave.png', preload: 'lazy' },
+    front_axe_cleave_sheet: { src: './assets/vfx/vfx_U01_axe_cleave_sheet.png', preload: 'lazy' },
     front_quake_slam: { src: './assets/vfx/vfx_U02_quake_slam.png', preload: 'lazy' },
   },
   illustrations: {
@@ -119,6 +139,7 @@ export const ASSET_MANIFEST = {
     city: { src: './assets/audio/city.mp3', preload: 'lazy' },
     defeat: { src: './assets/audio/defeat.mp3', preload: 'lazy' },
     ch2: { src: './assets/audio/ghost-ferry.mp3', preload: 'lazy' },
+    ch3: { src: './assets/audio/ghost-ferry.mp3', preload: 'lazy' },
     victory: { src: './assets/audio/victory.mp3', preload: 'lazy' },
     ch1: { src: './assets/audio/village.mp3', preload: 'lazy' },
   },

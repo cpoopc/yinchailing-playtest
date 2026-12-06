@@ -65,6 +65,7 @@ export class BattleEngine {
     // 灵脉
     this.wallMaxHp = Number.isFinite(opts.wallMaxHp) && opts.wallMaxHp > 0 ? Math.round(opts.wallMaxHp) : 1500;
     this.wallHp = this.wallMaxHp;
+    this.wallShield = 0;
     this.wallDmgReduce = Number.isFinite(opts.wallDmgReduce) ? Math.max(0, Math.min(0.5, opts.wallDmgReduce)) : 0;
     this.wallNoHeal = false;
     this.wallReviveUsed = false;

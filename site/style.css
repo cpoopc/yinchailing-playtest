@@ -55,7 +55,10 @@ html, body {
 /* ========== 顶部 HUD：黑漆描金官署牌匾 ========== */
 #top-hud {
   position: relative;
-  padding: 5px 8px 6px;
+  padding: max(5px, env(safe-area-inset-top)) 8px 6px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   background:
     var(--fret-tile) left bottom 1px / 24px 6px repeat-x,
     var(--paper-fibers),
@@ -118,8 +121,8 @@ html, body {
   position: relative;
   display: grid;
   place-items: center;
-  min-width: 30px;
-  min-height: 28px;
+  min-width: 36px;
+  min-height: 44px;
   background: var(--lacquer-button);
   color: var(--gold);
   border: 1px solid var(--gold-dim);
@@ -133,15 +136,19 @@ html, body {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 #btn-speed {
   font-family: var(--seal-font);
   letter-spacing: 0.03em;
-  min-width: 31px;
+  min-width: 38px;
 }
 
 #btn-pause {
+  min-width: 44px;
   background: var(--seal-face);
   box-shadow: var(--seal-edge);
   border-color: rgba(247, 220, 148, 0.52);
@@ -341,6 +348,10 @@ html, body {
   min-height: 0;
   background: var(--bg-ink);
   overflow: hidden;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 #battle-canvas {
@@ -379,13 +390,24 @@ html, body {
 
 /* ========== 顶部机关选择栏（敕建阵图：严格保持紧凑高度） ========== */
 .tower-menu {
-  padding: 3px 7px 5px;
+  box-sizing: border-box;
+  max-width: calc(100% - 12px);
+  padding: 5px 7px 6px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   background:
     var(--blueprint-grid),
     var(--paper-fibers),
     linear-gradient(180deg, #161820 0%, #101217 60%, #0b0c10 100%);
   border: 1px solid var(--gold-line);
   box-shadow: var(--inset-gold), 0 8px 22px rgba(0, 0, 0, 0.78);
+}
+
+.tower-menu .mini-close {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -10px -4px -10px 0;
 }
 
 .tower-menu-header,
@@ -459,8 +481,8 @@ html, body {
   align-items: center;
   gap: 1px 3px;
   min-width: 0;
-  min-height: 43px;
-  padding: 3px 4px;
+  min-height: 44px;
+  padding: 4px 5px;
   background:
     radial-gradient(circle at 18% 50%, rgba(230, 190, 106, 0.1), transparent 56%),
     var(--lacquer-button);
@@ -472,10 +494,20 @@ html, body {
   cursor: pointer;
 }
 
+.tower-option.affordable {
+  border-color: rgba(230, 190, 106, 0.62);
+}
+
 .tower-option.unavailable {
   background: #101216;
   border-color: rgba(230, 190, 106, 0.14);
   color: var(--text-muted);
+}
+
+.tower-option.insufficient {
+  border-style: dashed;
+  border-color: rgba(224, 66, 56, 0.34);
+  opacity: 0.82;
 }
 
 .tower-option.unavailable .tower-opt-cost {
@@ -535,12 +567,12 @@ html, body {
 
 .tower-confirm,
 .tower-upgrade-action {
-  min-height: 21px;
+  min-height: 44px;
   color: #fff6e6;
   font-family: var(--seal-font);
   font-weight: 700;
   font-size: 11px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   border: 1px solid rgba(247, 220, 148, 0.56);
   border-radius: var(--radius-sm);
   background: var(--seal-face);
@@ -555,6 +587,12 @@ html, body {
   color: #8a847a;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   cursor: default;
+}
+
+.tower-confirm.insufficient:disabled,
+.tower-upgrade-action.insufficient:disabled {
+  border-color: rgba(224, 66, 56, 0.42);
+  color: #e89b94;
 }
 
 .tower-upgrade-card {
@@ -607,7 +645,7 @@ html, body {
   font: 700 9px/1.1 var(--seal-font);
   box-shadow: 0 0 6px rgba(247, 220, 148, 0.35);
 }
-.tower-upgrade-action { padding: 2px 7px; min-height: 33px; }
+.tower-upgrade-action { padding: 4px 10px; min-height: 44px; flex-shrink: 0; white-space: nowrap; }
 
 /* ========== 阴司情报条 & 点怪微胶囊（黑漆描金密报签） ========== */
 .battle-tip {
@@ -866,6 +904,9 @@ html, body {
 .battle-console {
   position: relative;
   padding: 5px 7px max(5px, env(safe-area-inset-bottom));
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   background:
     var(--fret-tile) left top 1px / 24px 6px repeat-x,
     var(--paper-fibers),
@@ -903,6 +944,26 @@ html, body {
     linear-gradient(90deg, #9a221b 0%, var(--cinnabar) 65%, #f2845c 100%);
   transition: width 0.15s;
   box-shadow: 2px 0 10px rgba(217, 56, 46, 0.62);
+}
+
+.wall-shield-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(78, 226, 192, 0.52) 0%, rgba(154, 248, 218, 0.82) 85%, rgba(255, 240, 178, 0.92) 100%);
+  border-right: 1.5px solid #d6fff0;
+  transition: width 0.15s;
+  pointer-events: none;
+}
+
+.wall-bar-track.shielded {
+  border-color: #6df2c8;
+  box-shadow:
+    0 0 0 1px var(--bg-deep),
+    0 0 8px rgba(78, 226, 192, 0.35),
+    inset 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 .wall-bar-label {
@@ -1193,8 +1254,8 @@ html, body {
 .controls-right {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  width: 90px;
+  gap: 4px;
+  width: 96px;
   flex-shrink: 0;
 }
 
@@ -1205,6 +1266,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 2px;
+  min-height: 44px;
   background:
     repeating-linear-gradient(90deg, rgba(247, 220, 148, 0.08) 0 1px, transparent 1px 12px),
     var(--seal-face);
@@ -1221,6 +1283,9 @@ html, body {
   font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .talisman-btn:disabled {
@@ -1253,6 +1318,7 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-height: 44px;
   background: var(--lacquer-button);
   border: 1px solid var(--gold-dim);
   border-radius: var(--radius-sm);
@@ -1262,6 +1328,9 @@ html, body {
   font-weight: 600;
   padding: 3px 4px;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .auto-btn::before {
@@ -2107,12 +2176,16 @@ button:focus-visible {
 .primary-cta:active:not(:disabled),
 .ghost-btn:active:not(:disabled),
 .refresh-btn:active:not(:disabled),
-.tower-option:active:not(:disabled) {
-  transform: scale(0.95);
+.tower-option:active:not(:disabled),
+.tower-confirm:active:not(:disabled),
+.tower-upgrade-action:active:not(:disabled),
+.mini-close:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .hud-btn, .ult-slot, .talisman-btn, .auto-btn,
-.primary-cta, .ghost-btn, .refresh-btn, .draft-card, .tower-option {
+.primary-cta, .ghost-btn, .refresh-btn, .draft-card, .tower-option,
+.tower-confirm, .tower-upgrade-action, .mini-close {
   transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.18s ease, filter 0.16s ease;
 }
 

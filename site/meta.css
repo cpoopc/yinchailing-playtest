@@ -20,7 +20,7 @@
 #home-overlay :where(p, h1, h2, h3, h4, dl, dd, ul) { margin: 0; }
 #home-overlay :where(h1, h2, h3, h4) { font-family: var(--seal-font); }
 #home-overlay :where(img) { display: block; max-width: 100%; }
-#home-overlay :where(button) { font: inherit; color: inherit; cursor: pointer; }
+#home-overlay :where(button) { font: inherit; color: inherit; cursor: pointer; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #home-overlay :where(button):focus-visible {
   outline: 2px solid var(--ghost-green);
   outline-offset: -2px;
@@ -547,7 +547,7 @@
 
 #home-overlay .meta-button {
   flex-shrink: 0;
-  min-height: 36px;
+  min-height: 44px;
   padding: 5px 12px;
   border: 1px solid #755f3c;
   border-radius: var(--radius-md);
@@ -561,8 +561,8 @@
 }
 
 #home-overlay .meta-btn-sm {
-  min-height: 30px;
-  padding: 3px 10px;
+  min-height: 36px;
+  padding: 4px 10px;
   font-size: 11.5px;
 }
 
@@ -713,8 +713,8 @@
 #home-overlay .meta-arrow-btn {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  min-width: 44px;
+  min-height: 44px;
   border: 1px solid rgba(216, 186, 134, 0.65);
   border-radius: var(--radius-md);
   background: rgba(14, 17, 12, 0.82);
@@ -763,7 +763,11 @@
 
 #home-overlay .meta-chapter-pill {
   flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
+  min-height: 44px;
   padding: 6px 8px;
   border: 1px solid #5f4d32;
   border-radius: var(--radius-md);
@@ -1593,12 +1597,12 @@
   50% { box-shadow: inset 0 0 18px rgba(244, 220, 166, 0.36), 0 0 14px rgba(244, 220, 166, 0.48); }
 }
 
-#home-overlay :where(.meta-button, .meta-tab, .meta-subtab, .meta-chapter-pill, .meta-loadout-chip, .meta-roster-hero, .meta-squad-slot, .meta-arrow-btn, .meta-link-btn) {
+#home-overlay :where(.meta-button, .meta-tab, .meta-subtab, .meta-chapter-pill, .meta-loadout-chip, .meta-roster-hero, .meta-squad-slot, .meta-arrow-btn, .meta-link-btn, .meta-dock-cta) {
   transition: transform 0.12s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
-#home-overlay :where(.meta-button, .meta-tab, .meta-subtab, .meta-chapter-pill, .meta-loadout-chip, .meta-roster-hero, .meta-squad-slot, .meta-arrow-btn, .meta-link-btn):active:not(:disabled) {
-  transform: scale(0.95);
+#home-overlay :where(.meta-button, .meta-tab, .meta-subtab, .meta-chapter-pill, .meta-loadout-chip, .meta-roster-hero, .meta-squad-slot, .meta-arrow-btn, .meta-link-btn, .meta-dock-cta):active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 #home-overlay .meta-roster-hero:hover {

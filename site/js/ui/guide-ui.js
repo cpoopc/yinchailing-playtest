@@ -1,4 +1,5 @@
 import { HERO_CONFIGS, TOWER_CONFIGS } from '../data/config.js';
+import { isSoulGustActive } from '../gameplay/battle/chapters/hazards.js';
 import {
   MONSTER_GUIDANCE_MAP, PROJECTILE_COUNTER_MATRIX, STATUS_EFFECT_GLOSSARY,
   describeMonsterInstance, getChapterMonsterGuide,
@@ -86,6 +87,7 @@ export function createGuideUI({ engine, sfx, surface }) {
         <div class="guide-entry-heading">
           ${guideTag({ label: entry.name, tone: entry.tone })}
           ${entry.id === 'river_fog' && engine.riverFogActive ? guideTag({ label: '生效中', tone: 'jade' }) : ''}
+          ${entry.id === 'soul_gust' && isSoulGustActive(engine) ? guideTag({ label: '生效中', tone: 'gold' }) : ''}
         </div>
         <p>${entry.desc}</p><p>${entry.counter}</p>
       </article>

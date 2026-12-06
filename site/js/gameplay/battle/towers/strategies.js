@@ -18,7 +18,7 @@ export const TOWER_STRATEGIES = Object.freeze({
     let prev = t;
     for (let i = 0; i < Math.min(chains, inRange.length); i++) {
       const m = inRange[i];
-      engine.damageMonster(m, dmg, {});
+      engine.damageMonster(m, dmg, { element: 'thunder' });
       m.defShred = Math.max(m.defShred, 0.2);
       m.defShredTimer = Math.max(m.defShredTimer, 3);
       engine.spawnEffect('lightning', prev.x, prev.y, { tx: m.x, ty: m.y, color: cfg.color });
@@ -30,8 +30,10 @@ export const TOWER_STRATEGIES = Object.freeze({
     const dmg = cfg.dmg[t.level - 1] * towerMult;
     const slow = Math.min(0.75, cfg.slow[t.level - 1] * towerMult);
     for (const m of inRange) {
-      engine.damageMonster(m, dmg, { projKind: 'sky', isDot: true, sourceKey: 'tower:censer', sourceName: cfg.name });
-      m.slowTimer = Math.max(m.slowTimer, 1.2);
+      engine.damageMonster(m, dmg, {
+        projKind: 'sky', isDot: true, element: 'frost', sourceKey: 'tower:censer', sourceName: cfg.name,
+      });
+      m.slowTimer = Math.max(m.slowTimer, 2.2);
       m.slowVal = Math.max(m.slowVal, slow);
     }
     engine.spawnEffect('ring', t.x, t.y, { color: cfg.color, maxR: rangePx * 0.55 });

@@ -154,6 +154,21 @@ export const backdropMethods = {
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
+    if (engine.wallShield > 0) {
+      const shieldRatio = unit(engine.wallShield / (engine.wallMaxHp * 0.35));
+      ctx.save();
+      ctx.globalAlpha = unit(0.42 + breath * 0.28);
+      ctx.strokeStyle = '#7bf5d0';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -4);
+      ctx.lineTo(width * Math.max(0.18, shieldRatio), -4);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(110, 245, 200, 0.14)';
+      ctx.fillRect(0, -8, width, 10);
+      ctx.restore();
+    }
+
     ctx.font = 'bold 10px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

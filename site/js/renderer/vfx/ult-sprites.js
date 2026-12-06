@@ -48,3 +48,22 @@ export const ULT_VFX_PRESETS = presets.map(([heroId,name,kind]) => ({
 for (const [impact,name] of [['hit','普攻'],['crit','暴击'],['kill','斩杀']]) {
   ULT_VFX_PRESETS.push({id:`hit_${impact}`,heroId:null,name:`打击感 · ${name}`,spawn(engine){engine.effects.push({kind:'hit_spark',x:300,y:220,angle:-.4,impact,life:.55,maxLife:.55},{kind:'dmg_text',x:300,y:200,text:impact==='crit'?'1288':'486',isCrit:impact==='crit',trueDmg:impact==='kill',life:1,maxLife:1});}});
 }
+const reactionPresets = [
+  ['melt_shatter', '阴阳反应 · 融煞爆汽', '🔥❄ 融煞爆汽!', '#ff944d', '#6be4ff', 88],
+  ['thunder_bind', '阴阳反应 · 天雷拘魂', '⚡魂 天雷拘魂!', '#d494ff', '#ffe27a', 140],
+  ['frost_crack', '阴阳反应 · 寒电裂骨', '❄⚡ 寒电裂骨!', '#6ce4ff', '#ffe27a', 74],
+  ['soul_blaze', '阴阳反应 · 业火焚魂', '🔥魂 业火焚魂!', '#ff5c48', '#7cf0c2', 78],
+];
+for (const [reactionId, name, badge, color, secondary, maxR] of reactionPresets) {
+  ULT_VFX_PRESETS.push({
+    id: `react_${reactionId}`,
+    heroId: null,
+    name,
+    spawn(engine) {
+      engine.effects.push(
+        { kind: 'reaction_burst', reactionId, x: 300, y: 260, color, secondary, maxR, life: 0.64, maxLife: 0.64 },
+        { kind: 'text', x: 300, y: 224, text: badge, color, secondary, badge: true, life: 0.95, maxLife: 0.95 },
+      );
+    },
+  });
+}

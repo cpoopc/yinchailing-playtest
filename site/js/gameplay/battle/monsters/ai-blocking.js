@@ -15,7 +15,7 @@ export const monsterAiMethods = {
       if (m.hp <= 0 || !m.blockedBy) continue;
 
       const blocker = frontHeroes.get(m.blockedBy);
-      const releaseRange = blocker?.id === 'U01' && blocker.shieldTimer > 0 ? 2.25 : 1.75;
+      const releaseRange = blocker?.id === 'U01' && blocker.shieldTimer > 0 ? 2.6 : 2.15;
       if (!blocker || dist(m, blocker) > releaseRange * WORLD.GRID) {
         m.blockedBy = null;
         m.blockHoldTimer = 0;
@@ -29,6 +29,26 @@ export const monsterAiMethods = {
         m.blockedHeroes.add(blocker.uid);
         m.blockImmunityTimer = 1.6;
         m.blockedBy = null;
+        if (blocker.id === 'U02') {
+          // 寒铁重压在突破瞬间完整生效（不在阻挡期间白白倒计时）：4.0s 55% 强减速 + 啃墙攻速削弱
+          m.slowTimer = Math.max(m.slowTimer || 0, 4.0);
+          m.slowVal = Math.max(m.slowVal || 0, 0.55);
+          m.atkSlowTimer = Math.max(m.atkSlowTimer || 0, 4.0);
+          this.spawnEffect('taunt_mark', m.x, m.y - m.cfg.radius - 10, {
+            text: '重压',
+            color: '#80dcff',
+            maxLife: 0.78,
+          });
+          this.spawnEffect('ground_pulse', m.x, m.y + 8, {
+            color: 'rgba(128, 220, 255, 0.7)',
+            maxR: 44,
+            maxLife: 0.4,
+          });
+        } else if (blocker.cfg.role === 'tank') {
+          // 其他前排突破后仍带 2.0s 35% 拖滞减速，避免瞬间冲墙
+          m.slowTimer = Math.max(m.slowTimer || 0, 2.0);
+          m.slowVal = Math.max(m.slowVal || 0, 0.35);
+        }
         this.spawnEffect('text', m.x, m.y - 16, { text: '突破', color: '#ecd691' });
       } else {
         blockCounts.set(blocker.uid, (blockCounts.get(blocker.uid) || 0) + 1);
@@ -97,7 +117,9 @@ export const monsterAiMethods = {
           if (inP2 && !m.enraged) {
             m.enraged = true;
             this.playWarning('bossPhase');
-            this.toast(`🌊 ${m.cfg.name}唤起阴河怒潮，进入二阶段！`);
+            this.toast(p2.tideSurge
+              ? `🌊 ${m.cfg.name}唤起阴河怒潮，进入二阶段！`
+              : `🔥 ${m.cfg.name}煞气暴涨，进入二阶段！`);
             if (p2.tideSurge && !m.tideSurgeUsed) {
               m.tideSurgeUsed = true;
               triggerTideSurge(this);
@@ -169,19 +191,37 @@ export const monsterAiMethods = {
           if (m.blockedHeroes.has(h.uid)) continue;
           const cap = h.cfg.role === 'tank' ? h.cfg.block : 2;
           const used = blockCounts.get(h.uid) || 0;
-          const interceptR = (h.shieldTimer > 0 && h.id === 'U01') ? 2.1 * WORLD.GRID : 1.45 * WORLD.GRID;
-          if (used < cap && Math.abs(m.y - h.y) <= 36 && Math.abs(m.x - h.x) <= interceptR) {
+          const interceptR = (h.shieldTimer > 0 && h.id === 'U01') ? 2.35 * WORLD.GRID : 1.85 * WORLD.GRID;
+          if (used < cap && Math.abs(m.y - h.y) <= 48 && Math.abs(m.x - h.x) <= interceptR) {
             if (m.cfg.dashBack && !m.dashed) {
-              // 画皮鬼首次遇到前排时绕行
-              m.dashed = true;
-              m.y = Math.min(WORLD.WALL_Y - 35, h.y + 72);
-              this.spawnEffect('text', m.x, m.y - 16, { text: '绕后!', color: '#e85d9e' });
+              // 傩面武士大招傩阵期间识破画皮鬼绕后，强行拉住定身！
+              if (h.id === 'U01' && h.shieldTimer > 0) {
+                m.dashed = true;
+                m.stunTimer = Math.max(m.stunTimer, 2.2);
+                const holdSec = 4.0 * blockDurationMult;
+                m.blockedBy = h.uid;
+                m.blockHoldTimer = m.blockHoldMax = holdSec;
+                blockCounts.set(h.uid, used + 1);
+                this.spawnEffect('text', m.x, m.y - 18, { text: '识破!', color: '#69f5c2' });
+                this.onMonsterBlocked(h, m);
+                if (m.hp <= 0) blockCounts.set(h.uid, used);
+              } else {
+                // 画皮鬼首次遇到普通前排时绕行
+                m.dashed = true;
+                m.y = Math.min(WORLD.WALL_Y - 35, h.y + 72);
+                this.spawnEffect('text', m.x, m.y - 16, { text: '绕后!', color: '#e85d9e' });
+              }
             } else {
-              const baseHold = h.id === 'U02' ? 3.2 : h.cfg.role === 'tank' ? 2.6 : 2.0;
+              // 梯度阻挡时长：石敢当对普通怪 6.4s 近乎完全封死，对精英/Boss 保持合理拉扯窗口
+              const baseHold = h.id === 'U02' ? 6.4 : h.cfg.role === 'tank' ? 4.0 : 2.4;
               const holdSec = baseHold * blockDurationMult;
+              const tierFactor = m.cfg.isBoss
+                ? (h.id === 'U02' ? 0.50 : 0.55)
+                : m.cfg.isElite
+                  ? (h.id === 'U02' ? 0.60 : 0.65)
+                  : 1.0;
               m.blockedBy = h.uid;
-              m.blockHoldTimer = m.blockHoldMax = m.cfg.isElite || m.cfg.isBoss
-                ? Math.max(1.2, holdSec * 0.65) : holdSec;
+              m.blockHoldTimer = m.blockHoldMax = +(Math.max(1.5, holdSec * tierFactor)).toFixed(2);
               blockCounts.set(h.uid, used + 1);
               this.onMonsterBlocked(h, m);
               if (m.hp <= 0) blockCounts.set(h.uid, used);
@@ -195,7 +235,7 @@ export const monsterAiMethods = {
 
       // 否则向下移动至灵脉
       const globalSlow = this.getBuffStack('B17') * 0.15;
-      const totalSlow = Math.min(0.70, m.slowVal + globalSlow);
+      const totalSlow = Math.min(0.80, m.slowVal + globalSlow);
       const tabooSpeed = this.hasTaboo('T01') ? 1.25 : 1.0;
       const fogSpeed = getChapterEnemySpeedMult(this);
       const traitSpeed = getMonsterSpeedMult(m);
@@ -233,7 +273,7 @@ export const monsterAiMethods = {
       for (const m of [...this.monsters]) {
         if (dist(hero, m) <= 95) {
           this.damageMonster(m, this.getHeroAtk(hero) * 1.2, { sourceHero: hero });
-          m.slowTimer = Math.max(m.slowTimer, 2);
+          m.slowTimer = Math.max(m.slowTimer, 3.5);
           m.slowVal = Math.max(m.slowVal, 0.3);
         }
       }
@@ -245,13 +285,46 @@ export const monsterAiMethods = {
     if (monster.hp <= 0) return;
     if (hero.id === 'U01') {
       hero.blockCount += 1;
+      // 镇道破甲 · 拦截充能：阻挡即挂 25% 破甲 (4s) 并为全队回怒 +4
+      monster.defShred = Math.max(monster.defShred || 0, 0.25);
+      monster.defShredTimer = Math.max(monster.defShredTimer || 0, 4.0);
+      this.spawnEffect('taunt_mark', monster.x, monster.y - monster.cfg.radius - 10, {
+        text: '破甲',
+        color: '#ffb347',
+        maxLife: 0.72,
+      });
+      const showFeedFx = !Number.isFinite(hero.lastRageFeedFxAt) || this.time >= hero.lastRageFeedFxAt;
+      if (showFeedFx) {
+        hero.lastRageFeedFxAt = this.time + 0.75;
+        this.spawnEffect('text', hero.x, hero.y - 28, { text: '全队怒+4', color: '#69f5c2', maxLife: 0.7 });
+      }
+      for (const ally of this.heroes) {
+        if (!ally.dead) {
+          this.addRage(ally, 4);
+          if (showFeedFx && ally.uid !== hero.uid) {
+            this.spawnEffect('guard_pulse', hero.x, hero.y, { tx: ally.x, ty: ally.y, maxLife: 0.42 });
+          }
+        }
+      }
       if (hero.shieldTimer > 0) {
         const reflection = this.getHeroAtk(hero) * 0.45 + this.getHeroDef(hero) * 0.15;
         this.damageMonster(monster, reflection * (hero.evo === 'A' ? 2 : 1), { sourceHero: hero, trueDmg: true });
       }
       if (hero.blockCount % 5 === 0 && !monster.cfg.isBoss) {
-        monster.stunTimer = Math.max(monster.stunTimer, 1.2 * (this.hasTaboo('T08') ? 2 : 1));
+        monster.stunTimer = Math.max(monster.stunTimer, 2.0 * (this.hasTaboo('T08') ? 2 : 1));
       }
+    } else if (hero.id === 'U02') {
+      // 阻挡瞬间展示完全截停震荡，真正减速/削攻在突破防线时完整结算（避免阻挡期白白倒计时）
+      this.spawnEffect('taunt_mark', monster.x, monster.y - monster.cfg.radius - 10, {
+        text: '镇压',
+        color: '#ffe082',
+        maxLife: 0.72,
+      });
+      this.spawnEffect('ground_pulse', monster.x, monster.y + 8, {
+        color: 'rgba(245, 207, 110, 0.7)',
+        maxR: 42,
+        maxLife: 0.36,
+      });
     }
 
     if (monster.hp <= 0) return;
@@ -263,7 +336,7 @@ export const monsterAiMethods = {
     if (monster.hp <= 0 || monster.cfg.isBoss || hero.cfg.faction !== 'xiangxi') return;
     const xiangxiCount = this.getSynergies().xiangxi;
     if (xiangxiCount >= 2 && this.rng.next() < (xiangxiCount >= 3 ? 0.30 : 0.15)) {
-      monster.stunTimer = Math.max(monster.stunTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
+      monster.stunTimer = Math.max(monster.stunTimer, 1.8 * (this.hasTaboo('T08') ? 2 : 1));
       if (this.getBuffStack('F05') > 0) {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.08);
         this.addRage(hero, 10);

@@ -61,6 +61,24 @@ const monsterDetails = {
     counter: '用聚魂灯塔驱雾，用穿透或天降绕过二阶水幕。「双灯锁魂」红圈亮起时，用 Lv.3 镇尸铜钟或定身符打断。',
     recommendHeroes: ['U06', 'U07'], recommendTowers: ['lantern', 'bell'],
   },
+  bridge_thrall: {
+    traits: [trait('⛓', '残桥先锋', 'gold')],
+    briefTip: '建造寒阴香炉平息阴风，再用群攻清理缚魂。',
+    recommendHeroes: ['U03', 'U04'], recommendTowers: ['censer'],
+  },
+  bridge_warden: {
+    traits: [trait('🎯', monsterConfigs.bridge_warden.telegraph.label, 'rose')],
+    briefTip: '断桥守卒蓄力砸向灵脉，红圈亮起时用 Lv.3 镇尸铜钟或定身符打断。',
+    recommendHeroes: ['U06', 'U07'], recommendTowers: ['bell'],
+  },
+  bridge_judge: {
+    traits: [
+      trait('⛓', '召来缚魂', 'gold'),
+      trait('🎯', monsterConfigs.bridge_judge.phases[1].telegraph.label, 'red'),
+    ],
+    briefTip: '镇桥使半血后召来更多缚魂，并蓄力轰击两处灵脉。保留定身符打断双圈。',
+    recommendHeroes: ['U04', 'U07'], recommendTowers: ['censer', 'bell'],
+  },
 };
 
 export const MONSTER_GUIDANCE_MAP = Object.fromEntries(MONSTER_BESTIARY.map(
@@ -90,7 +108,7 @@ const projectileTips = {
   debuff: '会遇格挡和水幕，可穿过首击闪避。施加易伤后搭配穿透或破甲输出。',
 };
 const towerTips = {
-  censer: '群体减速，压制游魂残血疾走。',
+  censer: '群体减速，压制游魂残血疾走。在奈何残桥可平息阴风。',
   lantern: '驱散阴河雾潮，用攻速增益缓冲水鬼霜雾。',
   bell: '震退画皮鬼。Lv.3 范围内有精英或 Boss 时可打断蓄力。',
 };
@@ -110,6 +128,11 @@ export const PROJECTILE_COUNTER_MATRIX = {
 const status = (id, name, icon, tone, desc, counter) => ({ id, name, icon, tone, desc, counter });
 const riverFog = status('river_fog', '阴河雾潮', '🌫', 'cyan',
   '雾潮加快敌方移速，降低我方攻速。', '建造聚魂灯塔驱散雾潮。');
+const soulGust = status('soul_gust', '残桥阴风', '💨', 'gold',
+  '阴风提高敌方移速，降低灵将攻速。', '建造寒阴香炉平息阴风。');
+const elementReaction = status('element_reaction', '阴阳元素反应', '✨', 'violet',
+  '灵将与寒阴香炉自带火/霜/雷/魂印记，不同元素碰撞自动触发：火+霜融煞破甲、雷+魂天雷弹射定身、霜+雷寒电易伤、火+魂业火焚魂。',
+  '混搭不同元素灵将或建寒阴香炉，即可全程自动连环引爆。');
 
 export const STATUS_EFFECT_GLOSSARY = {
   enemyTraits: [
@@ -124,6 +147,8 @@ export const STATUS_EFFECT_GLOSSARY = {
   chapterHazards: [
     riverFog,
     status('flank_current', '渡口暗流', '🌊', 'cyan', '阴河中间波次的水鬼从左右侧翼突袭。', '用寒阴香炉减速，优先清理靠近防线的水鬼。'),
+    soulGust,
+    elementReaction,
   ],
   heroDebuffs: [
     status('soul_hook', '勾魂', '⛓', 'violet', '勾魂标记叠满时处决普通或精英邪祟，或对 Boss 造成真实伤害。', '用阴司灵将集中叠加勾魂标记。'),
@@ -148,6 +173,14 @@ export function getEncounterIntel(kind, id) {
     return { key: `${kind}:${id}`, kind, id, title: riverFog.name, sprite: './assets/sprites/tower_lantern.png',
       summary: `${riverFog.desc}${riverFog.counter}`, targetTab: 'status', targetId: id, tone: riverFog.tone };
   }
+  if (kind === 'hazard' && id === soulGust.id) {
+    return { key: `${kind}:${id}`, kind, id, title: soulGust.name, sprite: './assets/sprites/tower_censer.png',
+      summary: `${soulGust.desc}${soulGust.counter}`, targetTab: 'status', targetId: id, tone: soulGust.tone };
+  }
+  if (kind === 'hazard' && id === elementReaction.id) {
+    return { key: `${kind}:${id}`, kind, id, title: elementReaction.name, sprite: './assets/skills/elem_thunder.png',
+      summary: `${elementReaction.desc}`, targetTab: 'status', targetId: id, tone: elementReaction.tone };
+  }
   return null;
 }
 
@@ -163,6 +196,7 @@ export function describeMonsterInstance(monster) {
   if (type === 'ghost' && getMonsterSpeedMult(monster) > 1) add('残血疾走', 'jade');
   if (type === 'boss' && monster.enraged) add('狂暴', 'red');
   if (type === 'ferryman' && monster.enraged) add('二阶水幕', 'cyan');
+  if (type === 'bridge_judge' && monster.enraged) add('镇桥二阶段', 'red');
   if (monster.soulMarks > 0) add(`勾魂 x${monster.soulMarks}`, 'violet');
   if (monster.burnStacks > 0) add(`灼烧 x${monster.burnStacks}`, 'red');
   if (monster.slowTimer > 0) add('减速', 'jade');

@@ -179,8 +179,8 @@ export const yinsiSkills = {
           tg.vulnTimer = hasBreak ? 6 : 4;
           tg.vulnBonus = Math.max(tg.vulnBonus || 0.12, hasBreak ? 0.24 : 0.12);
           if (hasBreak) {
-            tg.slowTimer = Math.max(tg.slowTimer, 2.5);
-            tg.slowVal = Math.max(tg.slowVal, 0.25);
+            tg.slowTimer = Math.max(tg.slowTimer, 3.5);
+            tg.slowVal = Math.max(tg.slowVal, 0.42);
           }
           applyCommonOnHit(tg, 0.9);
         });

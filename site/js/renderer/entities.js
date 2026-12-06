@@ -1,8 +1,151 @@
 import { FACTIONS } from '../data/config.js';
 import { WORLD } from '../engine/world.js';
+import { ELEMENT_META } from '../gameplay/battle/reactions.js';
 import { computeHeroTransform, drawHeroAmbient } from './motion/hero-motion.js';
 import { computeMonsterTransform, drawMonsterPersonality } from './motion/monster-motion.js';
 import { TAU, JADE, GOLD, finite, positive, unit, cycle } from './math.js';
+
+function drawMonsterControlEffects(ctx, m, mx, my, r, size, t) {
+  // 1. 贴地减速环（寒阴香炉 / 石敢当重压 / Boss 减速）
+  if (m.slowTimer > 0 && m.slowVal > 0 && m.freezeTimer <= 0) {
+    const intensity = unit(m.slowVal / 0.55);
+    const rx = r + 7;
+    const ry = rx * 0.44;
+    const footY = m.y + r * 0.72;
+    ctx.save();
+    ctx.translate(mx, footY);
+    ctx.fillStyle = `rgba(88, 210, 255, ${(0.14 + intensity * 0.16).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(128, 232, 255, ${(0.52 + intensity * 0.35).toFixed(2)})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, t * 1.4, t * 1.4 + TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 2. 前排阻挡：粗亮倒计时锁环 + 4 向铁扣卡齿
+  if (m.blockedBy && m.blockHoldMax > 0) {
+    const start = -Math.PI / 2;
+    const ratio = unit(m.blockHoldTimer / m.blockHoldMax);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(20, 32, 26, 0.72)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(mx, my - 4, r + 6, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = '#69f5c2';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(mx, my - 4, r + 6, start, start + TAU * ratio);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe082';
+    for (let i = 0; i < 4; i++) {
+      const a = i * (Math.PI / 2) + Math.PI / 4;
+      ctx.fillRect(mx + Math.cos(a) * (r + 6) - 1.5, my - 4 + Math.sin(a) * (r + 6) - 1.5, 3, 3);
+    }
+    ctx.restore();
+  }
+
+  // 3. 冰冻：立体六棱寒冰晶棺 + 高光折射面 + 脚底冰霜圈
+  if (m.freezeTimer > 0) {
+    ctx.save();
+    ctx.translate(mx, my - 2);
+    ctx.fillStyle = 'rgba(110, 234, 255, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.78, r + 9, (r + 9) * 0.42, 0, 0, TAU);
+    ctx.fill();
+
+    const w = r + 7;
+    const h = r + 10;
+    ctx.fillStyle = 'rgba(104, 226, 255, 0.42)';
+    ctx.strokeStyle = '#d4fbff';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w * 0.85, -h * 0.35);
+    ctx.lineTo(w, h * 0.45);
+    ctx.lineTo(0, h * 0.9);
+    ctx.lineTo(-w, h * 0.45);
+    ctx.lineTo(-w * 0.85, -h * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 冰晶斜向高光折射面
+    ctx.fillStyle = 'rgba(235, 254, 255, 0.48)';
+    ctx.beginPath();
+    ctx.moveTo(0, -h + 2);
+    ctx.lineTo(w * 0.52, -h * 0.2);
+    ctx.lineTo(-w * 0.25, h * 0.25);
+    ctx.lineTo(-w * 0.65, -h * 0.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 4. 定身 / 眩晕：胸前朱砂黄符 + 头顶旋转金紫定身星环
+  if (m.stunTimer > 0) {
+    ctx.save();
+    // 胸前镇压黄符
+    const talX = mx + r * 0.35;
+    const talY = my - 4;
+    ctx.fillStyle = '#f5d26b';
+    ctx.strokeStyle = '#8a231b';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(talX - 4.5, talY - 8, 9, 16);
+    ctx.strokeRect(talX - 4.5, talY - 8, 9, 16);
+    ctx.fillStyle = '#c42424';
+    ctx.fillRect(talX - 2, talY - 4, 4, 2);
+    ctx.fillRect(talX - 1, talY - 2, 2, 7);
+
+    // 头顶旋转金紫眩晕星环
+    const haloY = my - size * 0.36;
+    const haloRx = r + 5;
+    const haloRy = 5.5;
+    ctx.strokeStyle = 'rgba(255, 224, 118, 0.82)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(mx, haloY, haloRx, haloRy, 0, 0, TAU);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const a = t * 5.2 + i * (TAU / 3);
+      const sx = mx + Math.cos(a) * haloRx;
+      const sy = haloY + Math.sin(a) * haloRy;
+      ctx.fillStyle = i === 0 ? '#fff6cc' : '#d896ff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.8, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 5. 恐惧：幽紫扩散惊恐波纹 + 颤抖惊叹符
+  if (m.fearTimer > 0) {
+    const wave = (t * 2.4) % 1;
+    const fy = my - size * 0.34;
+    ctx.save();
+    ctx.strokeStyle = `rgba(212, 118, 255, ${(1 - wave) * 0.85})`;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(mx, fy, 6 + wave * (r + 12), 0, TAU);
+    ctx.stroke();
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f2a6ff';
+    ctx.strokeStyle = '#240b36';
+    ctx.lineWidth = 2.6;
+    const jitter = Math.sin(t * 36) * 2.5;
+    ctx.strokeText('!!', mx + jitter, fy - 4);
+    ctx.fillText('!!', mx + jitter, fy - 4);
+    ctx.restore();
+  }
+}
 
 export const entityMethods = {
   drawHeroSlots(ctx, engine, dragState) {
@@ -10,12 +153,16 @@ export const entityMethods = {
     const canDrop = dragHero && !(engine.swapCd > 0);
     let targetId = null;
     if (canDrop) {
-      let nearest = 44;
-      for (const s of WORLD.HERO_SLOTS) {
-        const distance = Math.hypot(dragState.x - s.x, dragState.y - s.y);
-        if (distance < nearest) {
-          nearest = distance;
-          targetId = s.id;
+      if (dragState.hoverSlotId !== undefined) {
+        targetId = dragState.hoverSlotId;
+      } else {
+        let nearest = 52;
+        for (const s of WORLD.HERO_SLOTS) {
+          const distance = Math.hypot(dragState.x - s.x, dragState.y - s.y);
+          if (distance < nearest) {
+            nearest = distance;
+            targetId = s.id;
+          }
         }
       }
     }
@@ -77,13 +224,54 @@ export const entityMethods = {
         ctx.stroke();
       }
 
-      // 前排阻挡范围微光
+      // 前排阻挡范围微光 + 牵制灵索 + 实时阻挡计数
       if (h.row === 'front') {
-        ctx.strokeStyle = h.shield > 0 ? 'rgba(77, 226, 168, 0.45)' : 'rgba(224, 180, 92, 0.14)';
-        ctx.lineWidth = 1.2;
+        const held = engine.monsters ? engine.monsters.filter(m => m.blockedBy === h.uid && m.hp > 0) : [];
+        const activeColor = h.id === 'U02' ? '#f5cf6e' : '#5ef2c2';
+        ctx.strokeStyle = h.shield > 0
+          ? 'rgba(94, 242, 194, 0.55)'
+          : held.length > 0
+            ? (h.id === 'U02' ? 'rgba(245, 207, 110, 0.45)' : 'rgba(94, 242, 194, 0.42)')
+            : 'rgba(224, 180, 92, 0.22)';
+        ctx.lineWidth = held.length > 0 || h.shield > 0 ? 1.8 : 1.2;
         ctx.beginPath();
-        ctx.arc(baseX, baseY, 44, 0, Math.PI * 2);
+        ctx.ellipse(baseX, baseY + 12, isDragging ? h.cfg.range * WORLD.GRID : 52, isDragging ? h.cfg.range * WORLD.GRID * 0.58 : 22, 0, 0, TAU);
         ctx.stroke();
+
+        // 从前排向每个被阻挡的怪物连一道牵制灵索
+        if (held.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = activeColor;
+          ctx.globalAlpha = 0.58 + Math.sin(t * 6) * 0.16;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          for (const m of held) {
+            ctx.beginPath();
+            ctx.moveTo(baseX, baseY + 2);
+            ctx.lineTo(m.x, m.y);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // 脚下实时阻挡数徽章（如 挡2/4）
+          const cap = h.cfg.role === 'tank' ? h.cfg.block : 2;
+          ctx.save();
+          ctx.font = 'bold 8.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const tag = `挡${held.length}/${cap}`;
+          ctx.fillStyle = 'rgba(14, 18, 22, 0.88)';
+          ctx.strokeStyle = activeColor;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.roundRect(baseX - 18, baseY + 23, 36, 13, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = activeColor;
+          ctx.fillText(tag, baseX, baseY + 29.5);
+          ctx.restore();
+        }
       }
 
       // 脚底阴影（随呼吸/浮空微缩）
@@ -289,14 +477,8 @@ export const entityMethods = {
       }
       ctx.restore();
 
-      if (m.blockedBy && m.blockHoldMax > 0) {
-        const start = -Math.PI / 2;
-        ctx.beginPath();
-        ctx.arc(mx, my - 4, r + 5, start, start + TAU * unit(m.blockHoldTimer / m.blockHoldMax));
-        ctx.strokeStyle = '#afe5bc';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      }
+      // 控制效果可视化（减速圈、阻挡锁环、冰冻晶棺、定身黄符与星环、恐惧波纹）
+      drawMonsterControlEffects(ctx, m, mx, my, r, size, t);
 
       if (m.uid === inspectedMonsterId && m.hp > 0 && !m.dead) {
         ctx.save();
@@ -311,22 +493,6 @@ export const entityMethods = {
       }
 
       // 血条
-      if (m.freezeTimer > 0) {
-        ctx.save();
-        ctx.translate(mx, my - 2);
-        ctx.fillStyle = 'rgba(107, 228, 255, 0.28)';
-        ctx.strokeStyle = '#9cf0ff';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(0, -r - 7);
-        ctx.lineTo(r + 5, 0);
-        ctx.lineTo(0, r + 6);
-        ctx.lineTo(-r - 5, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
       const bw = m.cfg.isBoss ? 92 : m.cfg.isElite ? 52 : 30;
       const bh = m.cfg.isBoss ? 6 : 4.5;
       const barY = my - size * 0.48 - 6;
@@ -335,14 +501,80 @@ export const entityMethods = {
       ctx.fillStyle = m.cfg.isBoss ? '#ff3355' : m.cfg.isElite ? '#c480ff' : '#e04a36';
       ctx.fillRect(mx - bw / 2, barY, bw * unit(m.hp / m.maxHp), bh);
 
-      // 状态角标（含溺魂水鬼寒水护壳层数提示）
-      if (m.soulMarks > 0 || m.burnStacks > 0 || m.stunTimer > 0 || m.freezeTimer > 0 || m.frostShell > 0) {
+      // 怪物头顶四系元素附着印记 + 前排破甲/重压状态徽标
+      const badgeY = barY - 8;
+      const hasAura = Boolean(m.elemAura && m.elemAuraUntil > finite(engine.time) && ELEMENT_META[m.elemAura]);
+      if (hasAura) {
+        const meta = ELEMENT_META[m.elemAura];
+        ctx.save();
+        ctx.fillStyle = meta.bg;
+        ctx.strokeStyle = meta.color;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(mx, badgeY, 6.8, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = meta.color;
+        ctx.fillText(meta.label, mx, badgeY + 0.5);
+        ctx.restore();
+      }
+      if (m.defShred > 0 || m.atkSlowTimer > 0) {
+        const debuffX = hasAura ? mx + 14 : mx;
+        const isShred = m.defShred > 0;
+        const color = isShred ? '#ffb347' : '#80dcff';
+        ctx.save();
+        ctx.fillStyle = 'rgba(20, 14, 14, 0.9)';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.roundRect(debuffX - 6.5, badgeY - 6, 13, 12, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = 'bold 7.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        ctx.fillText(isShred ? '破' : '压', debuffX, badgeY + 0.5);
+        ctx.restore();
+      }
+
+      // 硬控醒目状态胶囊（血条上方，优先级：冰冻 > 定身 > 恐惧）
+      const hardCc = m.freezeTimer > 0
+        ? { label: '❄ 冰冻', bg: 'rgba(12, 48, 72, 0.94)', border: '#80ecff', color: '#e6fcff' }
+        : m.stunTimer > 0
+          ? { label: '⚡ 定身', bg: 'rgba(48, 22, 64, 0.94)', border: '#ffe078', color: '#fff3c4' }
+          : m.fearTimer > 0
+            ? { label: '👻 恐惧', bg: 'rgba(46, 16, 56, 0.94)', border: '#e594ff', color: '#fce8ff' }
+            : null;
+      if (hardCc) {
+        const ccY = barY - 21;
+        ctx.save();
+        ctx.fillStyle = hardCc.bg;
+        ctx.strokeStyle = hardCc.border;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(mx - 20, ccY - 6.5, 40, 13, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = hardCc.color;
+        ctx.fillText(hardCc.label, mx, ccY + 0.5);
+        ctx.restore();
+      }
+
+      // 状态角标（含溺魂水鬼寒水护壳、勾魂、灼烧）
+      if (m.soulMarks > 0 || m.burnStacks > 0 || m.frostShell > 0) {
         ctx.font = 'bold 9px sans-serif';
         ctx.textAlign = 'center';
         ctx.strokeStyle = 'rgba(0,0,0,0.9)';
         ctx.lineWidth = 2.5;
         ctx.fillStyle = '#fff';
-        const st = `${m.frostShell > 0 ? `🛡${m.frostShell}` : ''}${m.soulMarks > 0 ? `魂${m.soulMarks}` : ''}${m.burnStacks > 0 ? `🔥${m.burnStacks}` : ''}${m.freezeTimer > 0 ? '❄冻' : m.stunTimer > 0 ? '定' : ''}`;
+        const st = `${m.frostShell > 0 ? `🛡${m.frostShell}` : ''}${m.soulMarks > 0 ? `魂${m.soulMarks}` : ''}${m.burnStacks > 0 ? `🔥${m.burnStacks}` : ''}`;
         ctx.strokeText(st, mx, m.y + r + 11);
         ctx.fillText(st, mx, m.y + r + 11);
       }

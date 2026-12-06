@@ -1,4 +1,5 @@
 import { HERO_PROJECTILE_PROFILES, resolveMonsterHitModifiers } from '../combat-mechanics.js';
+import { applyElementReaction, resolveHitElement } from '../reactions.js';
 import { WORLD, dist } from '../../../engine/world.js';
 
 export const monsterDamageMethods = {
@@ -84,7 +85,7 @@ export const monsterDamageMethods = {
               const extras = this.monsters.filter(x => x.uid !== m.uid).slice(0, 2);
               for (const em of extras) {
                 this.damageMonster(em, this.getHeroAtk(opts.sourceHero) * 0.55, {});
-                if (!em.cfg.isBoss) em.stunTimer = Math.max(em.stunTimer, 0.5);
+                if (!em.cfg.isBoss) em.stunTimer = Math.max(em.stunTimer, 1.1);
                 this.spawnEffect('lightning', em.x, em.y - 90, { tx: em.x, ty: em.y, color: '#f5d26b', maxLife: 0.3 });
               }
             }
@@ -173,6 +174,14 @@ export const monsterDamageMethods = {
     if (m.hp <= 0) {
       this.stats.recordKill(srcKey, srcMeta);
       this.onMonsterDeath(m, opts.sourceHero);
+      return dmg;
+    }
+
+    if (!opts.isReaction && !opts.isDot) {
+      const hitElement = resolveHitElement(opts.sourceHero, opts.element);
+      if (hitElement) applyElementReaction(this, m, hitElement, opts.sourceHero, dmg);
+    } else if (!opts.isReaction && opts.element) {
+      applyElementReaction(this, m, opts.element, opts.sourceHero, dmg);
     }
     return dmg;
   },
@@ -272,11 +281,22 @@ export const monsterDamageMethods = {
     const reduced = !fromTaboo && this.wallDmgReduce > 0 ? amount * (1 - this.wallDmgReduce) : amount;
     const dangerHp = this.wallMaxHp * 0.35;
     const wasSafe = this.wallHp > dangerHp;
-    const damage = Math.round(reduced);
+    let damage = Math.round(reduced);
+    if (!fromTaboo && this.wallShield > 0 && damage > 0) {
+      const absorbed = Math.min(this.wallShield, damage);
+      this.wallShield = Math.max(0, Math.round(this.wallShield - absorbed));
+      damage -= absorbed;
+      this.emitAudio('cue', 'shield');
+      this.spawnEffect('text', WORLD.W / 2, WORLD.WALL_Y - 22, {
+        text: `护盾 -${absorbed}`,
+        color: '#8cf5d8',
+        maxLife: 0.7,
+      });
+    }
     this.wallHp -= damage;
-    this.emitEvent('WALL_DAMAGED', { damage, wallHp: Math.max(0, this.wallHp), fromTaboo });
+    this.emitEvent('WALL_DAMAGED', { damage, wallHp: Math.max(0, this.wallHp), wallShield: this.wallShield, fromTaboo });
     this.wallFlash = 1.0;
-    this.shake = Math.max(this.shake, 5);
+    this.shake = Math.max(this.shake, damage > 0 ? 5 : 2.2);
 
     if (!fromTaboo && this.hasArtifact('A04') && this.baguaMirrorCd <= 0) {
       this.baguaMirrorCd = 15;
@@ -308,5 +328,15 @@ export const monsterDamageMethods = {
     if (this.wallNoHeal) return;
     this.wallHp = Math.min(this.wallMaxHp, Math.round(this.wallHp + amount));
     this.emitHud();
+  },
+
+  addWallShield(amount) {
+    if (!(amount > 0)) return 0;
+    const cap = Math.round(this.wallMaxHp * 0.35);
+    const next = Math.min(cap, Math.round((this.wallShield || 0) + amount));
+    const gained = Math.max(0, next - (this.wallShield || 0));
+    this.wallShield = next;
+    if (gained > 0) this.emitHud();
+    return gained;
   },
 };

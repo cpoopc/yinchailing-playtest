@@ -79,7 +79,7 @@ export const fieldEntityMethods = {
             if (dist(m, z) <= z.radius + m.cfg.radius) {
               this.damageMonster(m, z.dps * 0.5, { sourceHero: z.sourceHero });
               if (z.slow > 0) {
-                m.slowTimer = Math.max(m.slowTimer, 0.8);
+                m.slowTimer = Math.max(m.slowTimer, 1.6);
                 m.slowVal = Math.max(m.slowVal, z.slow);
               }
               if (z.applyBurn) this.applyBurn(m, z.sourceHero);
@@ -87,7 +87,7 @@ export const fieldEntityMethods = {
                 m.stayInPoolTime += 0.5;
                 if (m.stayInPoolTime >= 2.0) {
                   m.stayInPoolTime = 0;
-                  if (!m.cfg.isBoss) m.freezeTimer = Math.max(m.freezeTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
+                  if (!m.cfg.isBoss) m.freezeTimer = Math.max(m.freezeTimer, 1.8 * (this.hasTaboo('T08') ? 2 : 1));
                 }
               }
             }
@@ -116,7 +116,7 @@ export const fieldEntityMethods = {
           for (const m of [...this.monsters]) {
             if (dist(d, m) <= rad) {
               this.damageMonster(m, dmg, { sourceHero: d.sourceHero });
-              if (!m.cfg.isBoss) m.fearTimer = Math.max(m.fearTimer, 1.0 * (this.hasTaboo('T08') ? 2 : 1));
+              if (!m.cfg.isBoss) m.fearTimer = Math.max(m.fearTimer, 1.8 * (this.hasTaboo('T08') ? 2 : 1));
             }
           }
           if (d.leaveFire) {

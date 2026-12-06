@@ -13,7 +13,7 @@ export function applyDaomenLightning(engine, hero, monster, atk, synergies) {
   }
   for (const target of targets) {
     engine.damageMonster(target, boltDmg, { sourceHero: hero });
-    if (engine.getBuffStack('F07') > 0 && !target.cfg.isBoss) target.stunTimer = Math.max(target.stunTimer, 0.6);
+    if (engine.getBuffStack('F07') > 0 && !target.cfg.isBoss) target.stunTimer = Math.max(target.stunTimer, 1.2);
     engine.spawnEffect('lightning', target.x, target.y - 80, { tx: target.x, ty: target.y, color: '#f0c85a' });
   }
 }
@@ -57,7 +57,7 @@ export const arcaneSkills = {
       const center = engine.monsters[0] ? [...engine.monsters].sort((a, b) => b.y - a.y)[0] : { x: WORLD.W / 2, y: 260 };
       engine.zones.push({
         x: center.x, y: center.y, radius: hasT3 ? 124 : 92, life: hasT3 ? 7 : 5, maxLife: hasT3 ? 7 : 5, kind: 'soup',
-        dps: atk * 0.7 * uMult, slow: hasT3 ? 0.6 : hasT2 ? 0.55 : 0.35,
+        dps: atk * 0.7 * uMult, slow: hasT3 ? 0.70 : hasT2 ? 0.62 : 0.48,
         tickTimer: 0.1, sourceHero: hero, applyBurn: true, freeze: hasT3,
       });
       engine.spawnEffect('seal', center.x, center.y, { text: '忘川', color: hasT3 ? '#5ecbff' : '#e86a3a' });
@@ -149,7 +149,7 @@ export const arcaneSkills = {
               const bossMult = (target.cfg.isBoss || target.cfg.isElite) ? (engine.hasSkill(hero, 'U07_T3') ? 1.4 : 1.35) : 1.0;
               engine.damageMonster(target, atk * 1.2 * uMult * bossMult, { sourceHero: hero, canCrit: true });
               if (hasT3 && engine.rng.next() < 0.3 && !target.cfg.isBoss) {
-                target.stunTimer = Math.max(target.stunTimer, 0.8 * (engine.hasTaboo('T08') ? 2 : 1));
+                target.stunTimer = Math.max(target.stunTimer, 1.5 * (engine.hasTaboo('T08') ? 2 : 1));
               }
               engine.spawnEffect('lightning', target.x + (engine.rng.next() - 0.5) * 44, 20, { tx: target.x, ty: target.y, color: '#f5b942' });
               engine.shake = Math.max(engine.shake, 4.5);

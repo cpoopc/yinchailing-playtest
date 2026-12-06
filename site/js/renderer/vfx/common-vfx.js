@@ -9,6 +9,74 @@ export const COMMON_VFX_PATHS = Object.freeze({
   telegraph: '../../../assets/vfx/fx_telegraph_ring.png',
   seal: '../../../assets/vfx/ult_judge_brush.png',
   fire: '../../../assets/vfx/ult_wangchuan.png',
+  react_melt: '../../../assets/vfx/fx_react_melt.png',
+  react_melt_sheet: '../../../assets/vfx/fx_react_melt_sheet.png',
+  react_melt_ground: '../../../assets/vfx/fx_react_melt_ground.png',
+  react_thunder: '../../../assets/vfx/fx_react_thunder.png',
+  react_thunder_sheet: '../../../assets/vfx/fx_react_thunder_sheet.png',
+  react_thunder_ground: '../../../assets/vfx/fx_react_thunder_ground.png',
+  react_crack: '../../../assets/vfx/fx_react_crack.png',
+  react_crack_sheet: '../../../assets/vfx/fx_react_crack_sheet.png',
+  react_crack_ground: '../../../assets/vfx/fx_react_crack_ground.png',
+  react_blaze: '../../../assets/vfx/fx_react_blaze.png',
+  react_blaze_sheet: '../../../assets/vfx/fx_react_blaze_sheet.png',
+  react_blaze_ground: '../../../assets/vfx/fx_react_blaze_ground.png',
+});
+
+export const REACTION_VFX_CONFIG = Object.freeze({
+  __proto__: null,
+  melt_shatter: Object.freeze({
+    sheet: 'react_melt_sheet',
+    ground: 'react_melt_ground',
+    fallback: 'react_melt',
+    cols: 4,
+    rows: 2,
+    frames: 8,
+    groundSpin: 0.35,
+    sheetScale: 2.35,
+    groundScale: 2.15,
+    primary: '#ff944d',
+    secondary: '#6be4ff',
+  }),
+  thunder_bind: Object.freeze({
+    sheet: 'react_thunder_sheet',
+    ground: 'react_thunder_ground',
+    fallback: 'react_thunder',
+    cols: 4,
+    rows: 2,
+    frames: 8,
+    groundSpin: -0.42,
+    sheetScale: 2.15,
+    groundScale: 1.95,
+    primary: '#d494ff',
+    secondary: '#ffe27a',
+  }),
+  frost_crack: Object.freeze({
+    sheet: 'react_crack_sheet',
+    ground: 'react_crack_ground',
+    fallback: 'react_crack',
+    cols: 4,
+    rows: 2,
+    frames: 8,
+    groundSpin: 0.22,
+    sheetScale: 2.4,
+    groundScale: 2.15,
+    primary: '#6ce4ff',
+    secondary: '#ffe27a',
+  }),
+  soul_blaze: Object.freeze({
+    sheet: 'react_blaze_sheet',
+    ground: 'react_blaze_ground',
+    fallback: 'react_blaze',
+    cols: 4,
+    rows: 2,
+    frames: 8,
+    groundSpin: -0.5,
+    sheetScale: 2.45,
+    groundScale: 2.15,
+    primary: '#ff5c48',
+    secondary: '#7cf0c2',
+  }),
 });
 
 const images = new Map();
@@ -37,6 +105,191 @@ function readyImage(key) {
 
 function drawCentered(ctx, img, width, height = width) {
   ctx.drawImage(img, -width / 2, -height / 2, width, height);
+}
+
+function drawReactionAccents(ctx, reactionId, radius, progress, t, primary, secondary) {
+  const easeOut = 1 - (1 - progress) * (1 - progress);
+  ctx.save();
+  try {
+    ctx.globalCompositeOperation = 'lighter';
+    if (progress < 0.28) {
+      const flash = Math.max(0, 1 - progress / 0.28);
+      ctx.globalAlpha = flash * flash * 0.78;
+      drawFlash(ctx, radius * (0.35 + 0.55 * easeOut), '#fff8e2');
+      ctx.rotate(Math.PI * 0.25);
+      drawFlash(ctx, radius * (0.28 + 0.42 * easeOut), secondary);
+      ctx.rotate(-Math.PI * 0.25);
+    }
+
+    if (reactionId === 'melt_shatter') {
+      // 冰火双色碎屑 + 灼热气浪环
+      ctx.globalAlpha = t * 0.72;
+      strokeCircle(ctx, 0, 0, radius * (0.28 + 0.74 * easeOut), primary, 1.4 + t * 1.8);
+      for (let i = 0; i < 10; i++) {
+        const ang = i * (TAU / 10) + progress * 0.45;
+        const dist = radius * (0.22 + (0.68 + (i % 3) * 0.14) * easeOut);
+        const px = Math.cos(ang) * dist;
+        const py = Math.sin(ang) * dist * 0.64 - progress * 14;
+        const sz = (2.6 + (i % 2) * 1.5) * t;
+        ctx.fillStyle = i % 2 === 0 ? primary : secondary;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(0.6, sz), 0, TAU);
+        ctx.fill();
+      }
+    } else if (reactionId === 'thunder_bind') {
+      // 首帧天降雷柱光束 + 4 道锯齿紫金分叉电弧
+      if (progress < 0.36) {
+        const boltAlpha = Math.max(0, 1 - progress / 0.36);
+        const w = (10 + 18 * boltAlpha) * (radius / 120);
+        ctx.globalAlpha = boltAlpha * 0.85;
+        ctx.fillStyle = primary;
+        ctx.fillRect(-w, -radius * 1.65, w * 2, radius * 1.65);
+        ctx.fillStyle = '#fff6cf';
+        ctx.fillRect(-w * 0.38, -radius * 1.65, w * 0.76, radius * 1.65);
+      }
+      ctx.globalAlpha = t * 0.82;
+      ctx.strokeStyle = secondary;
+      ctx.lineWidth = 1.2 + t * 1.5;
+      for (let i = 0; i < 4; i++) {
+        const baseAng = i * (TAU / 4) + 0.38 + Math.floor(progress * 8) * 0.17;
+        const reach = radius * (0.35 + 0.62 * easeOut);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        const midX = Math.cos(baseAng + 0.22) * reach * 0.52;
+        const midY = Math.sin(baseAng + 0.22) * reach * 0.36;
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(Math.cos(baseAng - 0.14) * reach, Math.sin(baseAng - 0.14) * reach * 0.68);
+        ctx.stroke();
+      }
+    } else if (reactionId === 'frost_crack') {
+      // 8 枚放射状锋利菱形冰棱 + 金蓝高频细电丝
+      ctx.globalAlpha = t * 0.85;
+      for (let i = 0; i < 8; i++) {
+        const ang = i * (TAU / 8) + 0.2;
+        const dist = radius * (0.24 + 0.78 * easeOut);
+        const len = (8 + (i % 2) * 5) * t;
+        ctx.save();
+        ctx.translate(Math.cos(ang) * dist, Math.sin(ang) * dist * 0.72);
+        ctx.rotate(ang);
+        ctx.fillStyle = i % 2 === 0 ? primary : '#e6fcff';
+        ctx.beginPath();
+        ctx.moveTo(len, 0);
+        ctx.lineTo(0, -len * 0.32);
+        ctx.lineTo(-len * 0.55, 0);
+        ctx.lineTo(0, len * 0.32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.strokeStyle = secondary;
+      ctx.lineWidth = 1 + t * 1.1;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = i * (TAU / 3) + progress * 2.4;
+        const r1 = radius * (0.2 + 0.48 * easeOut);
+        const r2 = radius * (0.42 + 0.54 * easeOut);
+        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1 * 0.65);
+        ctx.lineTo(Math.cos(a + 0.35) * r2, Math.sin(a + 0.35) * r2 * 0.65);
+      }
+      ctx.stroke();
+    } else if (reactionId === 'soul_blaze') {
+      // 双色螺旋升腾冥火/业火火苗 + 飘升余烬
+      ctx.globalAlpha = t * 0.84;
+      for (let i = 0; i < 6; i++) {
+        const ang = i * (TAU / 6) + progress * 2.6;
+        const dist = radius * (0.18 + 0.64 * easeOut);
+        const px = Math.cos(ang) * dist;
+        const py = Math.sin(ang) * dist * 0.55 - progress * (26 + (i % 3) * 8);
+        const r = (3.4 + (i % 2) * 1.6) * t;
+        ctx.fillStyle = i % 2 === 0 ? primary : secondary;
+        ctx.beginPath();
+        ctx.ellipse(px, py, Math.max(0.8, r * 0.75), Math.max(1.2, r * 1.55), 0, 0, TAU);
+        ctx.fill();
+      }
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+export function drawReactionBurstSprite(ctx, effect, remaining) {
+  if (!hasPosition(effect)) return false;
+  const cfg = REACTION_VFX_CONFIG[effect.reactionId];
+  const t = unit(remaining);
+  if (!cfg || t === 0) return false;
+
+  const sheet = readyImage(cfg.sheet);
+  const ground = readyImage(cfg.ground);
+  const fallback = (!sheet || !ground) ? readyImage(cfg.fallback) : undefined;
+  if (!sheet && !ground && !fallback) return false;
+
+  const progress = 1 - t;
+  const easeOut = 1 - (1 - progress) * (1 - progress);
+  const radius = Math.max(0, finite(effect.maxR, 80) || 80);
+  const primary = effect.color || cfg.primary;
+  const secondary = effect.secondary || cfg.secondary;
+
+  ctx.save();
+  try {
+    ctx.translate(effect.x, effect.y);
+
+    // Layer 1: 贴地阵纹 / 冲击裂纹（俯视压扁 + 逆/顺时针慢旋 + 渐隐）
+    const groundImg = ground || (!sheet ? fallback : null);
+    if (groundImg) {
+      const groundAlpha = progress < 0.14 ? (progress / 0.14) : Math.pow(t, 0.85);
+      const groundSize = radius * cfg.groundScale * (0.48 + 0.56 * easeOut);
+      ctx.save();
+      ctx.translate(0, radius * 0.12);
+      ctx.scale(1, 0.46);
+      ctx.rotate(progress * cfg.groundSpin);
+      ctx.globalAlpha *= groundAlpha * 0.92;
+      drawCentered(ctx, groundImg, groundSize);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha *= 0.42;
+      drawCentered(ctx, groundImg, groundSize * 1.04);
+      ctx.restore();
+    }
+
+    // Layer 2: 8 帧序列帧爆发主体（4×2 图集逐帧播放 + 爆点加色提亮）
+    if (sheet) {
+      const frameIndex = Math.min(cfg.frames - 1, Math.floor(progress * cfg.frames));
+      const col = frameIndex % cfg.cols;
+      const row = Math.floor(frameIndex / cfg.cols);
+      const cellW = sheet.naturalWidth / cfg.cols;
+      const cellH = sheet.naturalHeight / cfg.rows;
+      const size = radius * cfg.sheetScale * (0.76 + 0.34 * easeOut);
+      const liftY = effect.reactionId === 'soul_blaze' ? -progress * 14
+        : effect.reactionId === 'thunder_bind' ? -radius * 0.12
+        : -progress * 4;
+      const sheetAlpha = progress > 0.78 ? Math.max(0, (1 - progress) / 0.22) : 1;
+
+      ctx.save();
+      ctx.translate(0, liftY);
+      ctx.globalAlpha *= sheetAlpha;
+      ctx.drawImage(sheet, col * cellW, row * cellH, cellW, cellH, -size / 2, -size / 2, size, size);
+      if (progress >= 0.08 && progress <= 0.52) {
+        const punch = Math.sin(((progress - 0.08) / 0.44) * Math.PI);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha *= punch * 0.55;
+        ctx.drawImage(sheet, col * cellW, row * cellH, cellW, cellH, -size * 0.52, -size * 0.52, size * 1.04, size * 1.04);
+      }
+      ctx.restore();
+    } else if (fallback) {
+      const size = radius * (0.64 + 1.36 * progress);
+      ctx.save();
+      ctx.rotate(progress * 0.28);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha *= t;
+      drawCentered(ctx, fallback, size);
+      ctx.restore();
+    }
+
+    // Layer 3: 专属程序化瞬闪、雷柱、冰棱与双色微粒增强层
+    drawReactionAccents(ctx, effect.reactionId, radius, progress, t, primary, secondary);
+  } finally {
+    ctx.restore();
+  }
+  return true;
 }
 
 function strokeCircle(ctx, x, y, radius, color, width) {

@@ -56,6 +56,56 @@ export const CH2_WAVES = [
   { wave: 12, duration: 30, spawns: [{ type: 'ferryman', count: 1 }, { type: 'ghost', count: 25 }, { type: 'zombie', count: 5 }, { type: 'assassin', count: 5 }, { type: 'plague', count: 4 }, { type: 'drowned', count: 6 }] },
 ];
 
+export const CH3_MONSTER_CONFIGS = {
+  bridge_thrall: {
+    id: 'bridge_thrall', name: '残桥缚魂', hp: 810, atk: 72, def: 19, speed: 0.57,
+    exp: 28, fire: 6, radius: 15, color: '#efa462',
+    sprite: './assets/sprites/monster_bridge_thrall.png',
+  },
+  bridge_warden: {
+    id: 'bridge_warden', name: '断桥守卒', hp: 6200, atk: 162, def: 45, speed: 0.36,
+    exp: 140, fire: 35, radius: 22, color: '#e17349',
+    sprite: './assets/sprites/monster_bridge_warden.png',
+    isElite: true,
+    telegraph: { label: '铁索砸桥', count: 1, windup: 2.5, cooldown: 8, damage: 640 },
+  },
+  bridge_judge: {
+    id: 'bridge_judge', name: '奈何镇桥使', hp: 36000, atk: 270, def: 57, speed: 0.28,
+    exp: 0, fire: 0, radius: 30, color: '#d75058',
+    sprite: './assets/sprites/monster_bridge_judge.png',
+    isBoss: true,
+    phases: [
+      {
+        hpRatio: 1,
+        summon: { type: 'bridge_thrall', count: 2, interval: 12 },
+        telegraph: { label: '锁桥断魂', count: 1, windup: 2.5, cooldown: 8, damage: 780 },
+      },
+      {
+        hpRatio: 0.5,
+        summon: { type: 'bridge_thrall', count: 3, interval: 10 },
+        telegraph: { label: '断桥双劫', count: 2, windup: 2.5, cooldown: 7, damage: 820 },
+      },
+    ],
+  },
+};
+
+export const CH3_EXP_THRESHOLDS = [145, 245, 365, 485, 615, 790, 875, 980, 1020, 1120, 1220];
+
+export const CH3_WAVES = [
+  { wave: 1, duration: 16, spawns: [{ type: 'ghost', count: 13 }, { type: 'bridge_thrall', count: 2 }] },
+  { wave: 2, duration: 18, spawns: [{ type: 'ghost', count: 14 }, { type: 'zombie', count: 3 }, { type: 'bridge_thrall', count: 3 }] },
+  { wave: 3, duration: 20, spawns: [{ type: 'ghost', count: 15 }, { type: 'zombie', count: 4 }, { type: 'assassin', count: 3 }, { type: 'bridge_thrall', count: 4 }] },
+  { wave: 4, duration: 22, spawns: [{ type: 'ghost', count: 16 }, { type: 'zombie', count: 5 }, { type: 'assassin', count: 5 }, { type: 'bridge_thrall', count: 5 }] },
+  { wave: 5, duration: 24, spawns: [{ type: 'ghost', count: 18 }, { type: 'zombie', count: 5 }, { type: 'assassin', count: 5 }, { type: 'plague', count: 4 }, { type: 'bridge_thrall', count: 6 }] },
+  { wave: 6, duration: 26, spawns: [{ type: 'bridge_warden', count: 1 }, { type: 'ghost', count: 19 }, { type: 'zombie', count: 5 }, { type: 'assassin', count: 6 }, { type: 'plague', count: 4 }, { type: 'bridge_thrall', count: 7 }] },
+  { wave: 7, duration: 27, spawns: [{ type: 'ghost', count: 21 }, { type: 'zombie', count: 7 }, { type: 'assassin', count: 6 }, { type: 'plague', count: 5 }, { type: 'bridge_thrall', count: 8 }] },
+  { wave: 8, duration: 28, spawns: [{ type: 'ghost', count: 23 }, { type: 'zombie', count: 8 }, { type: 'assassin', count: 7 }, { type: 'plague', count: 6 }, { type: 'bridge_thrall', count: 9 }] },
+  { wave: 9, duration: 29, spawns: [{ type: 'ghost', count: 25 }, { type: 'zombie', count: 9 }, { type: 'assassin', count: 8 }, { type: 'plague', count: 7 }, { type: 'bridge_thrall', count: 10 }] },
+  { wave: 10, duration: 30, spawns: [{ type: 'ghost', count: 28 }, { type: 'zombie', count: 9 }, { type: 'assassin', count: 9 }, { type: 'plague', count: 8 }, { type: 'bridge_thrall', count: 11 }] },
+  { wave: 11, duration: 32, spawns: [{ type: 'ghost', count: 30 }, { type: 'zombie', count: 10 }, { type: 'assassin', count: 10 }, { type: 'plague', count: 9 }, { type: 'bridge_thrall', count: 12 }] },
+  { wave: 12, duration: 32, spawns: [{ type: 'bridge_judge', count: 1 }, { type: 'ghost', count: 24 }, { type: 'zombie', count: 6 }, { type: 'assassin', count: 6 }, { type: 'plague', count: 5 }, { type: 'bridge_thrall', count: 8 }] },
+];
+
 export const MONSTER_BESTIARY = [
   {
     id: 'ghost', chapterId: 'ch1', tier: 'normal', tag: '群聚杂兵', rewardJade: 50,
@@ -111,6 +161,24 @@ export const MONSTER_BESTIARY = [
     lore: '执青灯摆渡阴河的渡魂使，半血唤起怒潮雾涌并施放「双灯锁魂」。',
     counter: '用聚魂灯塔驱散雾潮，用 Lv.3 镇尸铜钟或定身符打断「双灯锁魂」。',
   },
+  {
+    id: 'bridge_thrall', chapterId: 'ch3', tier: 'normal', tag: '残桥先锋', rewardJade: 70,
+    sprite: CH3_MONSTER_CONFIGS.bridge_thrall.sprite,
+    lore: '困于桥索的亡魂，乘阴风从残桥涌向灵脉。',
+    counter: '建造寒阴香炉平息阴风，再用群攻清理成队缚魂。',
+  },
+  {
+    id: 'bridge_warden', chapterId: 'ch3', tier: 'elite', tag: 'W6 精英 · 铁索砸桥', rewardJade: 160,
+    sprite: CH3_MONSTER_CONFIGS.bridge_warden.sprite,
+    lore: '拖着断裂桥索的守卒，挥动铁索蓄力砸向灵脉。',
+    counter: '用钟馗削弱护甲，红圈出现时用 Lv.3 镇尸铜钟或定身符打断。',
+  },
+  {
+    id: 'bridge_judge', chapterId: 'ch3', tier: 'boss', tag: '第三章 Boss · 双阶段', rewardJade: 280,
+    sprite: CH3_MONSTER_CONFIGS.bridge_judge.sprite,
+    lore: '镇守奈何残桥的冥使，半血后召来更多缚魂，并同时轰击两处灵脉。',
+    counter: '用群攻清理召来的缚魂，保留定身符或用 Lv.3 镇尸铜钟打断「断桥双劫」。',
+  },
 ];
 
 export const CHAPTERS = [
@@ -150,6 +218,23 @@ export const CHAPTERS = [
     },
     desc: '守住阴河渡口的灵脉，破除阴河雾潮，迎战执灯的渡魂使。',
   },
+  {
+    id: 'ch3', num: 3, name: '奈何残桥', subtitle: '第三章 · 奈何残桥',
+    bgImg: './assets/bg-bridge.jpg',
+    waves: CH3_WAVES, wavesCount: CH3_WAVES.length, expThresholds: CH3_EXP_THRESHOLDS,
+    unlockRule: { clearChapter: 'ch2' },
+    monsterIds: ['bridge_thrall', 'bridge_warden', 'bridge_judge', 'ghost', 'zombie', 'assassin', 'plague'],
+    affixes: [
+      { name: '残桥阴风', desc: '每 24 秒刮起持续 6 秒的阴风，敌方移速提高 20%，灵将攻速降低 10%。寒阴香炉可平息阴风。' },
+      { name: '断桥双劫', desc: '镇桥使半血后召来更多缚魂，并同时轰击两处灵脉。' },
+    ],
+    recommendTip: '推荐建造寒阴香炉平息阴风，保留定身符打断镇桥使蓄力。',
+    theme: { accent: '#efab58', fogColor: 'rgba(106,24,41,0.38)', hasRiverFog: false },
+    mechanics: {
+      soulGust: { interval: 24, duration: 6, enemySpeedMult: 1.2, heroAspdSlow: 0.1, counterTower: 'censer' },
+    },
+    desc: '在奈何残桥稳住灵脉，借寒阴香炉平息阴风，迎战镇桥使。',
+  },
 ];
 
 export const CHAPTER_MAP = Object.fromEntries(CHAPTERS.map(chapter => [chapter.id, chapter]));
@@ -159,7 +244,7 @@ export function getChapter(id = 'ch1') {
 }
 
 export function getAllMonsterConfigs() {
-  return { ...MONSTER_CONFIGS, ...CHAPTER_MONSTER_CONFIGS };
+  return { ...MONSTER_CONFIGS, ...CHAPTER_MONSTER_CONFIGS, ...CH3_MONSTER_CONFIGS };
 }
 
 export function getChapterSummaryList() {

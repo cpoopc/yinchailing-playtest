@@ -30,6 +30,7 @@ export function createTowerHudUI({
   const expText = document.getElementById('exp-text');
   const expBarFill = document.getElementById('exp-bar-fill');
   const wallBarFill = document.getElementById('wall-bar-fill');
+  const wallShieldFill = document.getElementById('wall-shield-fill');
   const wallHpText = document.getElementById('wall-hp-text');
   const synergyStrip = document.getElementById('synergy-strip');
   const artifactStrip = document.getElementById('artifact-strip');
@@ -108,14 +109,19 @@ export function createTowerHudUI({
     const atLimit = builtCount >= engine.maxTowers;
     const choices = Object.values(TOWER_CONFIGS).map(cfg => {
       const cost = engine.getTowerCost(cfg.id, 0);
+      const affordable = !atLimit && engine.soulfire >= cost;
+      const insufficient = !atLimit && engine.soulfire < cost;
+      const costLabel = insufficient
+        ? `魂火不足，需 ${cost} 魂火（还差 ${cost - engine.soulfire}）`
+        : `消耗 ${cost} 魂火`;
       return `
-        <button type="button" class="tower-option ${atLimit || engine.soulfire < cost ? 'unavailable' : ''}"
-          data-tower="${cfg.id}" aria-pressed="false">
+        <button type="button" class="tower-option ${atLimit || insufficient ? 'unavailable' : 'affordable'}${insufficient ? ' insufficient' : ''}"
+          data-tower="${cfg.id}" data-affordable="${affordable}" aria-pressed="false">
           ${towerThumb(cfg.id)}
           <span class="tower-opt-name">${cfg.name}</span>
           <span class="tower-opt-range" aria-label="射程 ${cfg.range} 格">${cfg.range}格</span>
           <span class="tower-opt-desc">${TOWER_ROLES[cfg.id]}</span>
-          <span class="tower-opt-cost" aria-label="消耗 ${cost} 魂火">${FLAME_ICON}${cost}</span>
+          <span class="tower-opt-cost" aria-label="${costLabel}">${FLAME_ICON}${cost}</span>
         </button>
       `;
     }).join('');
@@ -145,8 +151,11 @@ export function createTowerHudUI({
           choice.setAttribute('aria-pressed', String(choice === card));
         }
         const cost = engine.getTowerCost(type, 0);
-        confirm.disabled = atLimit || engine.soulfire < cost;
-        const action = atLimit ? '机关已达上限' : confirm.disabled ? '魂火不足' : '确认建造';
+        const canBuild = !atLimit && engine.soulfire >= cost;
+        confirm.disabled = !canBuild;
+        confirm.classList.toggle('affordable', canBuild);
+        confirm.classList.toggle('insufficient', !atLimit && !canBuild);
+        const action = atLimit ? '机关已达上限' : !canBuild ? `魂火不足 (差${cost - engine.soulfire})` : '确认建造';
         confirm.innerHTML = `${FLAME_ICON}${cost} · ${action}`;
       };
     }
@@ -159,6 +168,7 @@ export function createTowerHudUI({
     const maxed = level >= cfg.costs.length;
     const cost = maxed ? 0 : engine.getTowerCost(type, level);
     const canUpgrade = engine.soulfire >= cost;
+    const deficit = Math.max(0, cost - engine.soulfire);
     towerMenuTitle.textContent = `敕建战术条 · 射程 ${cfg.range}格`;
     towerMenuBody.innerHTML = `
       <div class="tower-upgrade-card">
@@ -171,8 +181,8 @@ export function createTowerHudUI({
           ${maxed ? `<strong class="tower-maxed"><span class="tower-maxed-seal">满阶</span>已圆满</strong>${type === 'bell' ? '<span>震断蓄力</span>' : ''}`
             : `<strong>Lv.${level} → Lv.${level + 1}</strong><span>${towerStats(type, level + 1)}</span>`}
         </div>
-        ${maxed ? '' : `<button type="button" id="btn-do-upgrade" class="tower-upgrade-action" ${canUpgrade ? '' : 'disabled'}>
-          ${canUpgrade ? '升级' : '魂火不足'}<span>${FLAME_ICON}${cost}</span>
+        ${maxed ? '' : `<button type="button" id="btn-do-upgrade" class="tower-upgrade-action ${canUpgrade ? 'affordable' : 'insufficient'}" ${canUpgrade ? '' : 'disabled'}>
+          ${canUpgrade ? '升级' : `魂火不足 (差${deficit})`}<span>${FLAME_ICON}${cost}</span>
         </button>`}
       </div>
     `;
@@ -186,6 +196,27 @@ export function createTowerHudUI({
     }
   }
 
+  function clampTowerMenu() {
+    towerMenu.style.left = '';
+    towerMenu.style.right = '';
+    towerMenu.style.maxWidth = '';
+    const parent = towerMenu.offsetParent || towerMenu.parentElement;
+    if (!parent) return;
+    const parentRect = parent.getBoundingClientRect();
+    const maxW = Math.max(0, Math.min(parentRect.width, window.innerWidth) - 12);
+    if (maxW > 0) towerMenu.style.maxWidth = `${maxW}px`;
+    const rect = towerMenu.getBoundingClientRect();
+    const minLeft = Math.max(parentRect.left + 6, 6);
+    const maxRight = Math.min(parentRect.right - 6, window.innerWidth - 6);
+    if (rect.right > maxRight) {
+      const shift = rect.right - maxRight;
+      towerMenu.style.left = `${Math.max(6, (rect.left - parentRect.left) - shift)}px`;
+    }
+    if (rect.left < minLeft) {
+      towerMenu.style.left = `${Math.max(6, minLeft - parentRect.left)}px`;
+    }
+  }
+
   function openTowerMenu(slotId) {
     const tower = engine.towers.find(t => t.id === slotId);
     if (!tower) return;
@@ -194,6 +225,7 @@ export function createTowerHudUI({
     if (tower.type) renderTowerUpgrade(tower);
     else renderTowerBuild(tower, engine.getBuiltTowerCount());
     surface.set(towerMenu);
+    clampTowerMenu();
     towerMenuClose.focus({ preventScroll: true });
   }
 
@@ -261,10 +293,17 @@ export function createTowerHudUI({
     expText.textContent = `${Math.floor(engine.exp)} / ${need}`;
     expBarFill.style.width = `${Math.min(100, (engine.exp / need) * 100)}%`;
 
-    wallHpText.textContent = `${engine.wallHp} / ${engine.wallMaxHp}`;
+    const shieldVal = Math.max(0, Math.round(engine.wallShield || 0));
+    wallHpText.textContent = shieldVal > 0
+      ? `${engine.wallHp} / ${engine.wallMaxHp}  🛡+${shieldVal}`
+      : `${engine.wallHp} / ${engine.wallMaxHp}`;
     const wallRatio = Math.max(0, engine.wallHp / Math.max(1, engine.wallMaxHp));
     wallBarFill.style.width = `${wallRatio * 100}%`;
-    wallBarFill.parentElement?.classList.toggle('danger', wallRatio > 0 && wallRatio <= 0.35);
+    const shieldRatio = Math.min(1, shieldVal / Math.max(1, engine.wallMaxHp));
+    if (wallShieldFill) wallShieldFill.style.width = `${shieldRatio * 100}%`;
+    const track = wallBarFill.parentElement;
+    track?.classList.toggle('danger', wallRatio > 0 && wallRatio <= 0.35 && shieldVal === 0);
+    track?.classList.toggle('shielded', shieldVal > 0);
 
     onSyncMonsterCapsule();
     if (surface.getCurrent() === surface.elements.statsPopover) {
