@@ -114,6 +114,7 @@ const surface = {
     const panelTakesPause = battleSurface === surfaceEls.towerMenu
       || battleSurface === surfaceEls.guideDrawer
       || Boolean(modalsUI?.isSkillTreeOpen());
+    if (panelTakesPause || manualPause) stageInput?.clearDragState();
     engine.uiBusy = panelTakesPause || Boolean(stageInput?.getDragState());
     if (!this.isBattleActive()) {
       pausedByPanel = false;
@@ -431,8 +432,7 @@ music.setHidden(document.hidden);
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (stageInput.getDragState()) {
-    stageInput.clearDragState();
+  if (stageInput.clearDragState()) {
     surface.syncBattlePause();
     return;
   }
@@ -488,6 +488,7 @@ attachPlaytestBridge({
   launchBattle,
   launchEntrustment,
   getActiveEntrustmentSession: () => activeEntrustmentSession,
+  getDragState: () => stageInput?.getDragState() ?? null,
   renderBattle,
   syncHud: () => towerHudUI.syncHud(),
   getFirstMinuteCueState: () => towerHudUI.getFirstMinuteCueState(),

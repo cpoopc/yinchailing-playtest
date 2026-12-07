@@ -27,7 +27,7 @@ export const TRIAL_SUBTABS = [
 ];
 
 export const STAR_MILESTONES = [
-  [2, '固有被动'],
+  [2, '生命/攻击/防御+20%'],
   [3, '初怒+30'],
   [4, '暴伤+25%'],
   [5, '大招+25%'],

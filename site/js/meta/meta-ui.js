@@ -9,7 +9,8 @@ import {
   count, compact, amounts,
   formatSettlementHtml, chapterRule, computeTownStatus,
 } from './helpers.js';
-import { battlePanel, heroesPanel, heroModalSheet } from './panels-core.js';
+import { heroModalSheet, patchHeroDetailSheet } from './hero-detail.js';
+import { battlePanel, heroesPanel } from './panels-core.js';
 import { relicsPanel, summonPanel, summonResultSheet, trialsPanel } from './panels-facility.js';
 
 const { currencyNames, squadLimit } = META_CONSTANTS;
@@ -113,6 +114,9 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
   let relicSubTab = 'wall';
   let trialSubTab = 'dungeons';
   let openHeroId = null;
+  let heroSheetOpener = null;
+  const newHeroDetailView = () => ({ skill: 'ultimate', starPreview: '1', openDetails: {} });
+  let heroDetailView = newHeroDetailView();
   let openEntrustmentId = null;
   let entrustmentStarting = false;
   let pendingPulls = null;
@@ -214,7 +218,14 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
     if (challenge && isEntrustmentUnlocked(state, challenge)) {
       sheetHost.innerHTML = renderEntrustmentDetailSheet(challenge, entrustmentStore.getChallengeRecord(challenge.challengeId, challenge.contentVersion));
     } else if (openHeroId && HERO_CONFIGS[openHeroId]) {
-      sheetHost.innerHTML = heroModalSheet(HERO_CONFIGS[openHeroId], state.heroes[openHeroId], state);
+      const hero = HERO_CONFIGS[openHeroId];
+      const progress = state.heroes[openHeroId];
+      const mounted = sheetHost.querySelector('.meta-sheet--hero');
+      if (mounted?.dataset.heroId === openHeroId) {
+        patchHeroDetailSheet(mounted, hero, progress, state, heroDetailView, 'full');
+      } else {
+        sheetHost.innerHTML = heroModalSheet(hero, progress, state, heroDetailView);
+      }
     } else if (pendingPulls && pendingPulls.length > 0) {
       sheetHost.innerHTML = summonResultSheet(pendingPulls);
     } else {
@@ -238,14 +249,17 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
 
   function closeSheet() {
     const heroId = openHeroId;
+    const opener = heroSheetOpener;
+    heroSheetOpener = null;
+    heroDetailView = newHeroDetailView();
     openHeroId = null;
     openEntrustmentId = null;
     pendingPulls = null;
     refresh();
     const returnControl = heroId
-      ? body.querySelector(`.meta-roster-hero[data-id="${heroId}"]`)
+      ? (opener && body.querySelector(opener)) ?? body.querySelector(`.meta-roster-hero[data-id="${heroId}"]`)
       : body.querySelector('[data-action="summon"]:enabled');
-    (returnControl ?? drawerClose).focus();
+    (returnControl ?? drawerClose).focus({ preventScroll: true });
   }
 
   overlay.addEventListener('keydown', event => {
@@ -290,7 +304,7 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
       if (subId && activeDrawer === 'trial') trialSubTab = subId;
       refresh();
       body.scrollTop = 0;
-      drawerClose.focus();
+      drawerClose.focus({ preventScroll: true });
       return;
     }
     if (action === 'relicSubTab') {
@@ -316,7 +330,7 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
       if (action === 'openEntrustment') {
         openEntrustmentId = id;
         refresh();
-        sheetHost.querySelector('.meta-sheet-close')?.focus();
+        sheetHost.querySelector('.meta-sheet-close')?.focus({ preventScroll: true });
       } else if (!entrustmentStarting && !overlay.hidden) {
         entrustmentStarting = true;
         try {
@@ -332,9 +346,22 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
     }
     if (action === 'openHero') {
       sfx.woodblock(545);
+      heroSheetOpener = control.classList.contains('meta-squad-slot') ? `.meta-squad-slot[data-id="${id}"]` : `.meta-roster-hero[data-id="${id}"]`;
+      if (openHeroId !== id) heroDetailView = newHeroDetailView();
       openHeroId = id;
       refresh();
-      sheetHost.querySelector('.meta-sheet-close')?.focus();
+      sheetHost.querySelector('.meta-sheet-close')?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === 'selectHeroSkill' || action === 'selectHeroStarPreview') {
+      const sheet = sheetHost.querySelector('.meta-sheet--hero');
+      if (!sheet || sheet.dataset.heroId !== openHeroId || !sheet.contains(control)) return;
+      const skill = action === 'selectHeroSkill';
+      if (skill) heroDetailView.skill = id;
+      else heroDetailView.starPreview = id;
+      const state = store.getState();
+      patchHeroDetailSheet(sheet, HERO_CONFIGS[openHeroId], state.heroes[openHeroId], state, heroDetailView, skill ? 'skill' : 'star');
+      control.focus({ preventScroll: true });
       return;
     }
     if (action === 'closeSheet' || action === 'closePulls') {
@@ -372,7 +399,8 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
       sfx.cue('confirm');
     }
     refresh();
-    if (result.pulls) sheetHost.querySelector('.meta-sheet-close')?.focus();
+    if (result.pulls) sheetHost.querySelector('.meta-sheet-close')?.focus({ preventScroll: true });
+    else if (openHeroId) (sheetHost.querySelector(`button[data-action="${action}"]:enabled`) ?? sheetHost.querySelector('.meta-sheet-close'))?.focus({ preventScroll: true });
     if (control === idleBubble && idleBubble.hidden) map.querySelector('[data-idle-dot]').parentElement.focus();
     showToast(result.reward ? `${actions[action]} · ${amounts(result.reward)}` : actions[action]);
   });
@@ -385,6 +413,8 @@ export function createMetaUI({ mountEl, store, chapters, entrustmentStore = crea
       activeDrawer = null;
       drawerOpener = null;
       openHeroId = null;
+      heroSheetOpener = null;
+      heroDetailView = newHeroDetailView();
       openEntrustmentId = null;
       pendingPulls = null;
       refresh();

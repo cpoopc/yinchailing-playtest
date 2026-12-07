@@ -8,6 +8,15 @@ import { fieldMethods } from './field.js';
 import { entityMethods } from './entities.js';
 import { vfxMethods } from './vfx.js';
 
+function getBulletTimeTip(engine, dragState) {
+  if (engine.swapCd > 0) return `⏱ 换位冷却中 (${engine.swapCd.toFixed(1)}s)`;
+  if (dragState?.originSlotId == null) return '⏱ 子弹时间 · 拖至发光槽位换位';
+  if (dragState.hoverSlotId === null) return '⏱ 松手取消换位';
+  if (dragState.hoverSlotId === dragState.originSlotId) return '⏱ 拖至其他槽位换位';
+  const occupied = engine.heroes.some(h => h.slotId === dragState.hoverSlotId && h.uid !== dragState.heroUid);
+  return occupied ? '⏱ 松手与目标灵将互换' : '⏱ 松手移至目标槽位';
+}
+
 // 定制暗黑中式民俗水墨渲染器（支持真实精灵贴图 + 6种专属弹道 + 按需懒加载）
 export class BattleRenderer {
   constructor({ lazy = false } = {}) {
@@ -161,7 +170,7 @@ export class BattleRenderer {
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('⏱ 子弹时间 · 拖至发光槽位换位', WORLD.W / 2, tipY + 12);
+      ctx.fillText(getBulletTimeTip(engine, dragState), WORLD.W / 2, tipY + 12);
       ctx.restore();
     }
 

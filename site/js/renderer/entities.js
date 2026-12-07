@@ -1,6 +1,7 @@
 import { FACTIONS } from '../data/config.js';
 import { WORLD } from '../engine/world.js';
 import { ELEMENT_META } from '../gameplay/battle/reactions.js';
+import { computeDraggedHeroRenderPos } from '../ui/hero-drag-snap.js';
 import { computeHeroTransform, drawHeroAmbient } from './motion/hero-motion.js';
 import { computeMonsterTransform, drawMonsterPersonality } from './motion/monster-motion.js';
 import { TAU, JADE, GOLD, finite, positive, unit, cycle } from './math.js';
@@ -151,40 +152,55 @@ export const entityMethods = {
   drawHeroSlots(ctx, engine, dragState) {
     const dragHero = dragState ? engine.heroes.find(h => h.uid === dragState.heroUid) : null;
     const canDrop = dragHero && !(engine.swapCd > 0);
-    let targetId = null;
-    if (canDrop) {
-      if (dragState.hoverSlotId !== undefined) {
-        targetId = dragState.hoverSlotId;
-      } else {
-        let nearest = 52;
-        for (const s of WORLD.HERO_SLOTS) {
-          const distance = Math.hypot(dragState.x - s.x, dragState.y - s.y);
-          if (distance < nearest) {
-            nearest = distance;
-            targetId = s.id;
-          }
-        }
-      }
+    const origin = WORLD.HERO_SLOTS.find(slot => slot.id === dragState?.originSlotId);
+    const originId = origin?.id ?? dragHero?.slotId;
+    const targetId = canDrop ? dragState.hoverSlotId : null;
+    const target = WORLD.HERO_SLOTS.find(slot => slot.id === targetId && slot.id !== originId);
+    if (origin && target && engine.heroes.some(h => h.slotId === target.id && h.uid !== dragHero.uid)) {
+      ctx.save();
+      ctx.strokeStyle = GOLD;
+      ctx.globalAlpha = 0.76;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(target.x, target.y + 12);
+      ctx.quadraticCurveTo(
+        (target.x + origin.x) / 2 - (origin.y - target.y) * 0.45,
+        (target.y + origin.y) / 2 + 12 + (origin.x - target.x) * 0.45,
+        origin.x, origin.y + 12,
+      );
+      ctx.stroke();
+      ctx.restore();
     }
 
     for (const s of WORLD.HERO_SLOTS) {
       const isFront = s.row === 'front';
       const occupant = engine.heroes.find(h => h.slotId === s.id);
-      const available = canDrop && s.id !== dragHero.slotId;
+      const available = canDrop && s.id !== originId;
       const targeted = available && s.id === targetId;
       const color = available ? (occupant ? GOLD : JADE) : occupant ? '#a48b62' : isFront ? GOLD : JADE;
+      const strength = targeted ? 1 : available ? 0.78 : occupant ? 0.42 : 0.56;
       this.drawFormation(ctx, s.x, s.y + 12, {
         size: targeted ? 1.13 : 1.04, tilt: 0.54, angle: isFront ? 0 : Math.PI / 8,
-        color, strength: targeted ? 1 : available ? 0.78 : occupant ? 0.42 : 0.56, seal: true,
+        color, strength: s.id === origin?.id ? 0.22 : strength, seal: true,
       });
       if (targeted) {
         ctx.save();
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.35;
+        ctx.lineWidth = origin ? 2.25 : 1.35;
         ctx.globalAlpha = unit(0.76 + Math.sin(finite(engine.time) * 18) * 0.22);
         ctx.beginPath();
         ctx.ellipse(s.x, s.y + 12, 32, 17, 0, 0, TAU);
         ctx.stroke();
+        if (origin) {
+          ctx.strokeStyle = '#fff1ce';
+          ctx.lineWidth = 2.5;
+          for (const angle of [0, Math.PI]) {
+            ctx.beginPath();
+            ctx.ellipse(s.x, s.y + 12, 36, 20, 0, angle - 0.32, angle + 0.32);
+            ctx.stroke();
+          }
+        }
         ctx.restore();
       }
       if (!occupant) {
@@ -203,15 +219,39 @@ export const entityMethods = {
   },
 
   drawHeroes(ctx, engine, dragState, t) {
-    for (const h of engine.heroes) {
+    const battleDrag = dragState?.originSlotId != null;
+    const dragHero = battleDrag ? engine.heroes.find(h => h.uid === dragState.heroUid) : null;
+    const canDrop = dragHero && !(engine.swapCd > 0);
+    const target = canDrop
+      ? WORLD.HERO_SLOTS.find(slot => slot.id === dragState.hoverSlotId && slot.id !== dragState.originSlotId)
+      : null;
+    const heroes = dragHero ? [...engine.heroes.filter(h => h !== dragHero), dragHero] : engine.heroes;
+    for (const h of heroes) {
       const isDragging = dragState && dragState.heroUid === h.uid;
       const tr = computeHeroTransform(h, t, isDragging);
-      const baseX = isDragging ? dragState.x : h.x;
-      const baseY = isDragging ? dragState.y : h.y;
+      const position = isDragging
+        ? battleDrag ? computeDraggedHeroRenderPos(dragState, target, canDrop) : dragState
+        : h;
+      const { x: baseX, y: baseY } = position;
       const drawX = baseX + tr.dx;
       const drawY = baseY + tr.dy;
 
       ctx.save();
+      if (isDragging && dragState.outsideZone) ctx.globalAlpha *= 0.72;
+      if (isDragging && target) {
+        ctx.strokeStyle = 'rgba(160, 244, 209, 0.56)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(drawX, drawY + 10);
+        ctx.lineTo(target.x, target.y + 12);
+        ctx.stroke();
+      } else if (target && h.slotId === target.id) {
+        ctx.strokeStyle = 'rgba(255, 221, 149, 0.62)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(drawX, drawY - 4, 28, 29, 0, 0, TAU);
+        ctx.stroke();
+      }
 
       if (h.rage >= 100) {
         this.drawFormation(ctx, baseX, baseY + 13, {

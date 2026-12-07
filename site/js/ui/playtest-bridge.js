@@ -11,6 +11,7 @@ export function attachPlaytestBridge({
   launchBattle,
   launchEntrustment,
   getActiveEntrustmentSession,
+  getDragState,
   renderBattle,
   syncHud,
   getFirstMinuteCueState,
@@ -30,11 +31,24 @@ export function attachPlaytestBridge({
 
   function snapshot() {
     const activeSession = getActiveEntrustmentSession?.() ?? null;
+    const drag = getDragState?.();
     return {
       mode: activeSession ? 'entrustment' : 'normal',
       state: engine.state,
       bulletTime: Boolean(engine.bulletTime),
       uiBusy: Boolean(engine.uiBusy),
+      dragState: drag ? {
+        heroUid: drag.heroUid,
+        originSlotId: drag.originSlotId,
+        hoverSlotId: drag.hoverSlotId,
+        pointerType: drag.pointerType,
+        pointerX: drag.pointerX,
+        pointerY: drag.pointerY,
+        liftWorldY: drag.liftWorldY,
+        x: drag.x,
+        y: drag.y,
+        outsideZone: drag.outsideZone,
+      } : null,
       chapterId: engine.chapterId,
       chapterName: engine.chapter?.name ?? engine.chapterId,
       seed: engine.seed,

@@ -191,7 +191,7 @@ export function createModalsUI({
   // ---------- 三选一弹窗 ----------
   function renderDraftModal(draft) {
     // 强制取消一切进行中的战场拖拽与建塔浮层，杜绝误触
-    onClearDrag();
+    onClearDrag?.();
     engine.bulletTime = false;
     surface.set(null);
 
@@ -290,6 +290,7 @@ export function createModalsUI({
 
   // ---------- 结算弹窗 ----------
   function renderEndModal(res) {
+    onClearDrag?.();
     const session = getActiveEntrustmentSession?.() ?? null;
     if (session) {
       const result = session.finalize(res);

@@ -3,9 +3,10 @@ import { renderChapterEntrustmentEntry } from './entrustment-ui.js';
 import { FACTIONS, HERO_CONFIGS, TALISMAN_CONFIGS } from '../data/config.js';
 import { META_CONSTANTS, computeHeroStats } from '../gameplay/meta/store.js';
 import {
-  STAR_MILESTONES, CHAPTER_FALLBACK,
-  text, count, affordable, amounts, image, heroPortrait, button,
+  CHAPTER_FALLBACK, text, count, affordable, amounts, image, heroPortrait, button,
 } from './helpers.js';
+
+export { heroModalSheet } from './hero-detail.js';
 
 const { squadLimit } = META_CONSTANTS;
 
@@ -138,80 +139,6 @@ export function heroesPanel(state) {
           <span class="meta-rarity meta-rarity-${hero.rarity}">${hero.rarity} · ${p.unlocked ? `Lv.${p.level} ${p.stars}★` : `碎片 ${p.shards}/30`}</span>
         </button>`;
       }).join('')}
-    </div>
-  `;
-}
-
-export function heroModalSheet(hero, progress, state) {
-  const { id, faction } = hero;
-  const { hpMult, atkMult, defMult, initRage, nextLevelCost, nextStarCost } = computeHeroStats(id, progress);
-  const inSquad = state.squadIds.includes(id);
-  const captain = state.captainId === id;
-  const squadFull = state.squadIds.length >= squadLimit;
-  const fac = FACTIONS[faction];
-
-  return `
-    <div class="meta-sheet-backdrop" data-action="closeSheet">
-      <article class="meta-sheet" data-rarity="${hero.rarity}" role="dialog" aria-modal="true" aria-label="${hero.name}详情">
-        <div class="meta-sheet-head">
-          ${heroPortrait(id, 'meta-detail-portrait')}
-          <div class="meta-grow">
-            <p class="meta-rarity meta-rarity-${hero.rarity}">${hero.rarity} · ${fac.name} · ${hero.row === 'front' ? '前排抗线' : '后排输出'}</p>
-            <h3>${hero.name} ${progress.unlocked ? `<small>Lv.${progress.level} · ${'★'.repeat(progress.stars)}</small>` : ''}</h3>
-            <p class="meta-sheet-desc">${hero.desc}</p>
-          </div>
-          <button type="button" class="meta-sheet-close" data-action="closeSheet" aria-label="关闭">✕</button>
-        </div>
-
-        <div class="meta-faction-note">
-          ${image(fac.iconImg, 'meta-fac-mini')}
-          <span><b>${fac.name}羁绊</b>：2人 ${fac.desc2}</span>
-        </div>
-
-        ${progress.unlocked ? `
-          <dl class="meta-stats">
-            <div><dt>生命</dt><dd>${count(Math.round(hero.hp * hpMult))}</dd></div>
-            <div><dt>攻击</dt><dd>${Math.round(hero.atk * atkMult)}</dd></div>
-            <div><dt>防御</dt><dd>${Math.round(hero.def * defMult)}</dd></div>
-            <div><dt>初始怒气</dt><dd>${initRage}</dd></div>
-          </dl>
-
-          <div class="meta-control-row">
-            <div>
-              <span class="meta-label">${nextLevelCost?.breakPill ? '境界突破' : '灵将升级'}</span>
-              <p>${nextLevelCost ? amounts(nextLevelCost) : '已达满级 (Lv.60)'}</p>
-            </div>
-            ${button('levelUpHero', nextLevelCost?.breakPill ? '突破' : '升级', { id, primary: true, disabled: !affordable(state.currencies, nextLevelCost) })}
-          </div>
-
-          <div class="meta-control-row">
-            <div>
-              <span class="meta-label">星级觉醒 (${progress.stars}/5★)</span>
-              <p>残魂碎片 ${progress.shards}${nextStarCost ? ` / ${nextStarCost}` : ' · 已满星'}</p>
-            </div>
-            ${button('starUpHero', '升星', { id, disabled: !nextStarCost || progress.shards < nextStarCost })}
-          </div>
-
-          <div class="meta-star-track">
-            ${STAR_MILESTONES.map(([star, label]) => `
-              <span class="meta-star-chip${progress.stars >= star ? ' active' : ''}">${star}★ ${label}</span>
-            `).join('')}
-          </div>
-
-          <div class="meta-actions meta-sheet-footer">
-            ${button('setCaptain', captain ? '已是队长' : '设为队长', { id, extraClass: 'meta-grow', disabled: captain || (!inSquad && squadFull) })}
-            ${button('toggleSquadHero', inSquad ? '移出编队' : '加入编队', { id, extraClass: 'meta-grow', disabled: captain || (!inSquad && squadFull) })}
-          </div>
-        ` : `
-          <div class="meta-control-row">
-            <div>
-              <span class="meta-label">尚未解锁</span>
-              <p>残魂碎片 ${progress.shards} / 30（可通过请神坛获取）</p>
-            </div>
-            ${button('starUpHero', '碎片解锁', { id, primary: true, disabled: progress.shards < 30 })}
-          </div>
-        `}
-      </article>
     </div>
   `;
 }

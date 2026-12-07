@@ -1,28 +1,19 @@
-import { WORLD } from '../engine/world.js';
+import { WORLD, dist } from '../engine/world.js';
+import {
+  clientToWorld, computeDraggedHeroRenderPos, computeDragLiftWorldY,
+  getDragStartThreshold, getWorldScale, resolveHoverSlot,
+} from './hero-drag-snap.js';
+
+const HERO_PICK_RADIUS = 32;
+const TOWER_TAP_RADIUS = 30;
 
 export function createStageInput({
   canvas, ctx, stageWrap, engine, surface,
   onOpenTowerMenu, onOpenMonsterCapsule,
   isEntrustmentMode, onDispatchCommand,
 }) {
-  let dragState = null; // { heroUid, pointerId, x, y, hoverSlotId }
-
-  const HERO_PICK_RADIUS = 32;
-  const TOWER_TAP_RADIUS = 30;
-  const SLOT_MAGNET_RADIUS = 52;
-
-  function findNearestSlot(x, y, maxDist = SLOT_MAGNET_RADIUS) {
-    let nearestSlot = null;
-    let minD = maxDist;
-    for (const s of WORLD.HERO_SLOTS) {
-      const d = Math.hypot(x - s.x, y - s.y);
-      if (d < minD) {
-        minD = d;
-        nearestSlot = s;
-      }
-    }
-    return nearestSlot;
-  }
+  let pendingDrag = null;
+  let dragState = null;
 
   // ---------- Canvas 自适应 ----------
   function syncCanvasSize() {
@@ -34,57 +25,75 @@ export function createStageInput({
       canvas.width = nextW;
       canvas.height = nextH;
     }
-    const scaleX = rect.width / WORLD.W;
-    const scaleY = rect.height / WORLD.H;
+    const { scaleX, scaleY } = getWorldScale(rect);
     ctx.setTransform(dpr * scaleX, 0, 0, dpr * scaleY, 0, 0);
   }
   window.addEventListener('resize', syncCanvasSize);
   syncCanvasSize();
 
-  function toWorldPos(clientX, clientY) {
+  function getPointerPosition(e) {
     const rect = canvas.getBoundingClientRect();
-    return {
-      x: (clientX - rect.left) / (rect.width / WORLD.W),
-      y: (clientY - rect.top) / (rect.height / WORLD.H),
-    };
+    const scale = getWorldScale(rect);
+    return { ...clientToWorld(e.clientX, e.clientY, rect, scale), ...scale };
+  }
+
+  function clearDragState() {
+    const activeDrag = dragState;
+    const gesture = activeDrag ?? pendingDrag;
+    if (!gesture) return false;
+
+    pendingDrag = null;
+    dragState = null;
+    if (canvas.hasPointerCapture?.(gesture.pointerId)) {
+      try { canvas.releasePointerCapture(gesture.pointerId); } catch {}
+    }
+    if (activeDrag) {
+      if (activeDrag.dispatchedActive && engine.state !== 'idle' && engine.state !== 'ended') {
+        if (engine.bulletTime || engine.uiBusy) {
+          onDispatchCommand({ type: 'SET_DRAG_STATE', payload: { active: false } });
+        }
+      } else {
+        engine.bulletTime = false;
+        engine.uiBusy = false;
+      }
+    }
+    return true;
   }
 
   // ---------- 战场点击与拖拽（子弹时间换位） ----------
   canvas.addEventListener('pointerdown', e => {
-    if (!surface.isBattleActive() || !e.isPrimary || e.button !== 0 || dragState) return;
-    if (e.pointerType === 'touch' && e.cancelable) e.preventDefault();
+    if (!surface.isBattleActive() || !e.isPrimary || e.button !== 0) return;
+    if (e.cancelable && e.pointerType === 'touch') e.preventDefault();
     if (surface.hasBattlePanel()) {
       surface.set(null);
       return;
     }
-    const pos = toWorldPos(e.clientX, e.clientY);
+    const pos = getPointerPosition(e);
 
-    if (engine.state === 'playing') {
-      for (const h of engine.heroes) {
-        if (!h.dead && Math.hypot(pos.x - h.x, pos.y - h.y) <= HERO_PICK_RADIUS) {
-          if (surface.getCurrent() === surface.elements.monsterCapsule) surface.set(null);
-          const hoverSlot = findNearestSlot(pos.x, pos.y);
-          dragState = {
-            heroUid: h.uid,
-            pointerId: e.pointerId,
-            x: pos.x,
-            y: pos.y,
-            hoverSlotId: hoverSlot?.id ?? null,
-          };
-          if (isEntrustmentMode?.() && onDispatchCommand) {
-            onDispatchCommand({ type: 'SET_DRAG_STATE', payload: { active: true } });
-          } else {
-            engine.bulletTime = true;
-            engine.uiBusy = true;
-          }
-          try { canvas.setPointerCapture(e.pointerId); } catch {}
-          return;
+    if (engine.state === 'playing' && !pendingDrag && !dragState) {
+      let hero = null;
+      let nearestDistance = Infinity;
+      for (const candidate of engine.heroes) {
+        if (candidate.dead) continue;
+        const distance = dist(pos, candidate);
+        if (distance <= HERO_PICK_RADIUS && distance < nearestDistance) {
+          hero = candidate;
+          nearestDistance = distance;
         }
+      }
+      if (hero) {
+        if (surface.getCurrent() === surface.elements.monsterCapsule) surface.set(null);
+        pendingDrag = {
+          heroUid: hero.uid, originSlotId: hero.slotId, pointerId: e.pointerId, pointerType: e.pointerType,
+          startClientX: e.clientX, startClientY: e.clientY, startWorldX: pos.x, startWorldY: pos.y,
+        };
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+        return;
       }
     }
 
     for (const t of engine.towers) {
-      if (Math.hypot(pos.x - t.x, pos.y - t.y) <= TOWER_TAP_RADIUS) {
+      if (dist(pos, t) <= TOWER_TAP_RADIUS) {
         onOpenTowerMenu(t.id);
         return;
       }
@@ -97,57 +106,70 @@ export function createStageInput({
   });
 
   canvas.addEventListener('pointermove', e => {
-    if (dragState?.pointerId !== e.pointerId) return;
+    const gesture = dragState ?? pendingDrag;
+    if (gesture?.pointerId !== e.pointerId) return;
+    if (engine.state !== 'playing') {
+      const wasActive = Boolean(dragState);
+      clearDragState();
+      if (wasActive) surface.syncBattlePause();
+      return;
+    }
     if (e.cancelable) e.preventDefault();
-    const pos = toWorldPos(e.clientX, e.clientY);
-    dragState.x = pos.x;
-    dragState.y = pos.y;
-    dragState.hoverSlotId = findNearestSlot(pos.x, pos.y)?.id ?? null;
+
+    const { pointerType, startClientX, startClientY } = gesture;
+    const displacement = Math.hypot(e.clientX - startClientX, e.clientY - startClientY);
+    const promoting = Boolean(pendingDrag);
+    if (promoting) {
+      if (displacement < getDragStartThreshold(pointerType)) return;
+
+      const dispatchedActive = Boolean(isEntrustmentMode?.() && onDispatchCommand);
+      if (dispatchedActive) {
+        if (onDispatchCommand({ type: 'SET_DRAG_STATE', payload: { active: true } }) === false) {
+          clearDragState();
+          return;
+        }
+      } else {
+        engine.bulletTime = true;
+        engine.uiBusy = true;
+      }
+      dragState = { ...pendingDrag, hoverSlotId: pendingDrag.originSlotId, dispatchedActive };
+      pendingDrag = null;
+    }
+
+    const pos = getPointerPosition(e);
+    dragState.pointerX = pos.x;
+    dragState.pointerY = pos.y;
+    dragState.liftWorldY = computeDragLiftWorldY(displacement, pos.scaleY, pointerType);
+    dragState.hoverSlotId = resolveHoverSlot(pos, dragState.hoverSlotId, { ...pos, pointerType });
+    dragState.outsideZone = dragState.hoverSlotId === null;
+    const targetSlot = WORLD.HERO_SLOTS.find(slot => slot.id === dragState.hoverSlotId);
+    const renderPos = computeDraggedHeroRenderPos(dragState, targetSlot, !(engine.swapCd > 0));
+    Object.assign(dragState, renderPos);
+    if (promoting) surface.syncBattlePause();
   });
 
   function finishDrag(e) {
-    if (dragState?.pointerId !== e.pointerId) return;
-    const pos = toWorldPos(e.clientX, e.clientY);
-    const nearestSlot = findNearestSlot(pos.x, pos.y);
-    const useDispatch = Boolean(isEntrustmentMode?.() && onDispatchCommand);
-    if (nearestSlot && e.type === 'pointerup' && engine.state === 'playing') {
-      if (useDispatch) {
-        onDispatchCommand({ type: 'SWAP_HERO', payload: { heroUid: dragState.heroUid, targetSlotId: nearestSlot.id } });
+    if ((dragState ?? pendingDrag)?.pointerId !== e.pointerId) return;
+    const activeDrag = dragState;
+    try {
+      if (!activeDrag || e.type !== 'pointerup' || engine.state !== 'playing' || engine.swapCd > 0) return;
+      const pos = getPointerPosition(e);
+      const { heroUid, originSlotId, hoverSlotId, pointerType, dispatchedActive } = activeDrag;
+      const targetSlotId = resolveHoverSlot(pos, hoverSlotId, { ...pos, pointerType });
+      if (targetSlotId === null || targetSlotId === originSlotId) return;
+      if (dispatchedActive) {
+        onDispatchCommand({ type: 'SWAP_HERO', payload: { heroUid, targetSlotId } });
       } else {
-        engine.swapHeroToSlot(dragState.heroUid, nearestSlot.id);
+        engine.swapHeroToSlot(heroUid, targetSlotId);
       }
+    } finally {
+      clearDragState();
+      if (activeDrag) surface.syncBattlePause();
     }
-    if (canvas.hasPointerCapture?.(e.pointerId)) {
-      try { canvas.releasePointerCapture(e.pointerId); } catch {}
-    }
-    dragState = null;
-    if (useDispatch) {
-      onDispatchCommand({ type: 'SET_DRAG_STATE', payload: { active: false } });
-    } else {
-      engine.bulletTime = false;
-    }
-    surface.syncBattlePause();
   }
   canvas.addEventListener('pointerup', finishDrag);
   canvas.addEventListener('pointercancel', finishDrag);
   canvas.addEventListener('lostpointercapture', finishDrag);
 
-  return {
-    syncCanvasSize,
-    getDragState: () => dragState,
-    clearDragState: () => {
-      const hadDrag = Boolean(dragState);
-      if (dragState && canvas.hasPointerCapture?.(dragState.pointerId)) {
-        try { canvas.releasePointerCapture(dragState.pointerId); } catch {}
-      }
-      dragState = null;
-      if (hadDrag && isEntrustmentMode?.() && onDispatchCommand
-        && engine.state !== 'idle' && engine.state !== 'ended'
-        && (engine.bulletTime || engine.uiBusy)) {
-        onDispatchCommand({ type: 'SET_DRAG_STATE', payload: { active: false } });
-      } else {
-        engine.bulletTime = false;
-      }
-    },
-  };
+  return { syncCanvasSize, getDragState: () => dragState, clearDragState };
 }
