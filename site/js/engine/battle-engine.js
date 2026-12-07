@@ -3,6 +3,7 @@ import {
 } from '../data/config.js';
 import { getChapter } from '../data/chapters.js';
 import { createBattleStatsTracker } from '../gameplay/battle/combat-mechanics.js';
+import { createTacticalTelemetry, buildSettlementAttribution } from '../gameplay/battle/tactical-feedback.js';
 import { WORLD } from './world.js';
 import { createRng } from './rng.js';
 import { createEventBus } from './events.js';
@@ -39,6 +40,7 @@ export class BattleEngine {
     this.seed = Number.isInteger(opts.seed) ? opts.seed : null;
     this.rng = createRng(this.seed);
     this.nextEntityUid = 1;
+    this.nextTelegraphGroupId = 1;
     this.events.clear();
     this.onEvent = opts.onEvent ?? this.cb?.onEvent;
     this.headless = opts.headless === true;
@@ -95,6 +97,8 @@ export class BattleEngine {
     this.kills = 0;
     this.totalDamage = 0;
     this.stats = createBattleStatsTracker();
+    this.tactical = createTacticalTelemetry();
+    this.t04DrainAccum = 0;
 
     // 波次
     this.waveIndex = 0; // 0..9
@@ -362,6 +366,14 @@ export class BattleEngine {
         this.autoUlt = payload.enabled;
         this.emitHud();
         return true;
+      case 'SET_DRAG_STATE':
+        if (typeof payload.active !== 'boolean') return false;
+        if (payload.active) {
+          if (this.state !== 'playing' || (this.bulletTime && this.uiBusy)) return false;
+        } else if (!(this.bulletTime || this.uiBusy)) return false;
+        this.bulletTime = payload.active;
+        this.uiBusy = payload.active;
+        return true;
       default:
         return false;
     }
@@ -382,11 +394,17 @@ export class BattleEngine {
     return this.stats.getSummary(this.time);
   }
 
+  getTacticalTelemetry() {
+    return this.tactical;
+  }
+
   endGame(victory) {
     this.state = 'ended';
     this.emitEvent('BATTLE_ENDED', { ...this.getReplaySnapshot(), victory });
     if (this.cb.onEnd) {
-      this.cb.onEnd({
+      const stats = this.getBattleStats();
+      const tactical = this.getTacticalTelemetry();
+      const endPayload = {
         chapterId: this.chapterId,
         wavesCount: this.waves.length,
         victory,
@@ -394,9 +412,22 @@ export class BattleEngine {
         kills: this.kills,
         totalDamage: this.totalDamage,
         level: this.level,
+        wallHp: Math.max(0, Math.round(this.wallHp)),
+        wallMaxHp: Math.round(this.wallMaxHp),
+        wallShield: Math.max(0, Math.round(this.wallShield || 0)),
+        tick: this.tick,
+        time: this.time,
+        talismanId: this.talismanId,
+        talismanCount: this.talismanCount,
+        maxHeroes: this.maxHeroes,
+        heroesCount: this.heroes.length,
+        builtTowers: this.towers.filter(t => Boolean(t.type)).map(t => ({ type: t.type, level: t.level })),
         seenMonsters: [...this.seenMonsters],
-        stats: this.getBattleStats(),
-      });
+        stats,
+        tactical,
+      };
+      endPayload.attribution = buildSettlementAttribution(endPayload);
+      this.cb.onEnd(endPayload);
     }
   }
 

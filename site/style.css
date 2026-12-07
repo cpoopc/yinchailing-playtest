@@ -388,6 +388,27 @@ html, body {
   overflow-wrap: anywhere;
 }
 
+.first-minute-cue {
+  position: absolute;
+  top: 36px;
+  left: 8px;
+  right: 8px;
+  z-index: calc(var(--z-battle-hud) - 1);
+  max-width: calc(100% - 16px);
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(105, 245, 194, 0.52);
+  background: rgba(11, 18, 22, 0.9);
+  color: #dffef2;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.56);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
 /* ========== 顶部机关选择栏（敕建阵图：严格保持紧凑高度） ========== */
 .tower-menu {
   box-sizing: border-box;
@@ -646,6 +667,20 @@ html, body {
   box-shadow: 0 0 6px rgba(247, 220, 148, 0.35);
 }
 .tower-upgrade-action { padding: 4px 10px; min-height: 44px; flex-shrink: 0; white-space: nowrap; }
+.tower-upgrade-hint {
+  padding: 4px 7px;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-main);
+  border-left: 2px solid var(--ghost-green);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
 
 /* ========== 阴司情报条 & 点怪微胶囊（黑漆描金密报签） ========== */
 .battle-tip {
@@ -716,6 +751,40 @@ html, body {
 .battle-tip .mini-close { pointer-events: auto; }
 .battle-tip.fading { opacity: 0; transition: opacity 250ms ease; }
 .battle-tip.fading button { pointer-events: none; }
+/* 顶部 HUD 下方独立停靠的情报/环境状态栏（不侵入主战场 Canvas） */
+.intel-banner {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  gap: 6px;
+  border-radius: 0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  box-shadow:
+    inset 3px 0 0 var(--tone, var(--gold)),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    0 3px 10px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+.intel-banner .battle-tip-image {
+  width: 22px;
+  height: 24px;
+}
+.intel-banner .battle-tip-heading {
+  font-size: 11.5px;
+  line-height: 1.15;
+}
+.intel-banner .battle-tip-summary {
+  margin-top: 1px;
+  font-size: 10px;
+  line-height: 1.26;
+}
 #monster-hp { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; font-family: system-ui, sans-serif; }
 
 /* ========== 煞录：黑漆描金官署卷宗 ========== */
@@ -1470,7 +1539,58 @@ html, body {
 .game-subtitle, .end-desc {
   font-size: 12px;
   color: var(--text-muted);
-  margin-bottom: 13px;
+  margin-bottom: 10px;
+}
+
+.end-tactical {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(230, 190, 106, 0.35);
+  background: rgba(10, 12, 16, 0.84);
+  text-align: left;
+}
+
+.end-card.is-defeat .end-tactical {
+  border-color: rgba(224, 110, 96, 0.42);
+}
+
+.end-tactical-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #e4ddd0;
+}
+
+.end-tactical-row.is-advice {
+  color: #f5dfaa;
+}
+
+.end-tactical-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(230, 190, 106, 0.45);
+  background: rgba(34, 28, 18, 0.9);
+  color: var(--gold-bright);
+  font: 700 10px/1.3 var(--seal-font);
+}
+
+.end-tactical-row.is-advice .end-tactical-badge {
+  border-color: rgba(105, 245, 194, 0.45);
+  background: rgba(14, 34, 28, 0.9);
+  color: #8bf7d3;
+}
+
+.end-tactical-text {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .setup-block {
@@ -1725,6 +1845,30 @@ html, body {
   font-size: 12px;
   color: #d6cfc0;
   line-height: 1.45;
+}
+
+.card-context-hint {
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(112, 181, 255, 0.34);
+  background: rgba(14, 24, 34, 0.78);
+  color: #bfe4ff;
+  font-size: 10.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.card-context-hint[data-hint-kind="skill"] {
+  border-color: rgba(105, 245, 194, 0.34);
+  background: rgba(12, 28, 24, 0.78);
+  color: #bdf7e2;
+}
+
+.card-context-hint[data-hint-kind="hero"] {
+  border-color: rgba(230, 190, 106, 0.36);
+  background: rgba(28, 23, 13, 0.78);
+  color: #f3ddb0;
 }
 
 .card-taboo-pro {
@@ -2254,3 +2398,7 @@ button:focus-visible {
   .tower-opt-name { font-size: 10px; }
   .tower-option .tower-thumb { width: 17px; }
 }
+
+.entrust-pause-card { box-sizing: border-box; width: 100%; max-width: 360px; max-height: 100%; overflow: auto; overflow-wrap: anywhere; padding: 18px; border: 1px solid var(--gold-line); border-radius: var(--radius-lg); background: var(--ink-panel); color: #e4d8b9; text-align: center; }
+.entrust-pause-card p { margin: 10px 0; line-height: 1.5; }
+.entrust-pause-card button { width: 100%; margin-top: 8px; }

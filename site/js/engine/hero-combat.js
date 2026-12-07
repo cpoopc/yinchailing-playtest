@@ -19,11 +19,6 @@ export const heroCombatMethods = {
       if (h.hasteBuffTimer > 0) h.hasteBuffTimer -= dt;
       if (h.yinsiCritTimer > 0) h.yinsiCritTimer -= dt;
 
-      // 禁忌 T04 燃魂续灯：前排持续掉血
-      if (this.hasTaboo('T04') && h.row === 'front') {
-        h.hp = Math.max(1, h.hp - h.maxHp * 0.025 * dt);
-      }
-
       // 自动开大
       if (this.autoUlt && h.rage >= 100 && this.monsters.length > 0) {
         this.castHeroUlt(h);

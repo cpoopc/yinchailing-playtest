@@ -166,11 +166,13 @@ export const FACTION_CARDS = [
   { id: 'F08', faction: 'daomen', minCount: 1, name: '天师借法', rarity: 'purple', maxStack: 1, desc: '道门暴击时为随机 1 名道门队友回 12 怒气' },
 ];
 
+export const T04_WALL_DRAIN = Object.freeze({ interval: 4, maxHpRatio: 0.01, minWallHp: 1 });
+
 export const TABOO_CARDS = [
   { id: 'T01', name: '鬼门大开', pro: '引魂经验 +60%，魂火掉落 +45%', con: '怪物移速 +25%，且血量 +25%' },
   { id: 'T02', name: '以血饲剑', pro: '全体灵将攻击力 +55%', con: '立即扣除灵脉 30% 当前生命，且本局灵脉禁疗' },
   { id: 'T03', name: '十殿借兵', pro: '场上灵将上限 3 → 4 人', con: '后续敌人生命值 +25%' },
-  { id: 'T04', name: '燃魂续灯', pro: '全体攻速 +50%，回怒 +40%', con: '前排每秒流失 2.5% 最大生命（最低留1血）' },
+  { id: 'T04', name: '燃魂续灯', pro: '全体攻速 +50%，回怒 +40%', con: '选牌后每累计 4 秒战斗消耗 1% 最大灵脉生命（不被灵脉护盾抵销，最低留 1 血）' },
   { id: 'T05', name: '阴兵借道', pro: '任意大招触发全屏阴雷（180%均攻）', con: '全体灵将无法暴击' },
   { id: 'T06', name: '请神入魔', pro: '攻击最高的主C攻击 +80% 并吸血 15%', con: '其余灵将攻击力 -30%' },
   { id: 'T08', name: '乱葬荒冢', pro: '所有控制效果持续时间翻倍', con: '镇魂灵脉最大生命减半' },

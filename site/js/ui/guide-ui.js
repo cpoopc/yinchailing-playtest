@@ -1,8 +1,8 @@
 import { HERO_CONFIGS, TOWER_CONFIGS } from '../data/config.js';
-import { isSoulGustActive } from '../gameplay/battle/chapters/hazards.js';
+import { isHazardCountered, isSoulGustActive } from '../gameplay/battle/chapters/hazards.js';
 import {
   MONSTER_GUIDANCE_MAP, PROJECTILE_COUNTER_MATRIX, STATUS_EFFECT_GLOSSARY,
-  describeMonsterInstance, getChapterMonsterGuide,
+  describeMonsterInstance, getChapterMonsterGuide, getEncounterIntel,
 } from '../data/combat-guidance.js';
 
 function guideTag({ label, tone }) {
@@ -82,12 +82,24 @@ export function createGuideUI({ engine, sfx, surface }) {
 
   function renderStatusGuide() {
     const { enemyTraits, chapterHazards, heroDebuffs } = STATUS_EFFECT_GLOSSARY;
+    const hazardTag = id => {
+      if (id === 'river_fog') {
+        const countered = isHazardCountered(engine, 'river_fog');
+        if (engine.riverFogActive) return guideTag({ label: countered ? '已驱散' : '生效中', tone: countered ? 'jade' : 'cyan' });
+        if (countered) return guideTag({ label: '灯塔已建', tone: 'jade' });
+      }
+      if (id === 'soul_gust') {
+        const countered = isHazardCountered(engine, 'soul_gust');
+        if (isSoulGustActive(engine)) return guideTag({ label: countered ? '已平息' : '生效中', tone: countered ? 'jade' : 'gold' });
+        if (countered) return guideTag({ label: '香炉已建', tone: 'jade' });
+      }
+      return '';
+    };
     const statusRow = entry => `
       <article class="guide-entry" data-guide-id="${entry.id}">
         <div class="guide-entry-heading">
           ${guideTag({ label: entry.name, tone: entry.tone })}
-          ${entry.id === 'river_fog' && engine.riverFogActive ? guideTag({ label: '生效中', tone: 'jade' }) : ''}
-          ${entry.id === 'soul_gust' && isSoulGustActive(engine) ? guideTag({ label: '生效中', tone: 'gold' }) : ''}
+          ${hazardTag(entry.id)}
         </div>
         <p>${entry.desc}</p><p>${entry.counter}</p>
       </article>
@@ -150,13 +162,12 @@ export function createGuideUI({ engine, sfx, surface }) {
     };
   }
 
-  function handleEncounterIntel(intel) {
-    if (engine.state !== 'playing') return;
-    surface.set(intelBanner);
-    if (intel.kind === 'monster' && !['boss', 'ferryman'].includes(intel.id)) sfx.cue('intel');
+  function renderIntelBanner(intel) {
     activeIntel = intel;
     intelBanner.classList.remove('fading');
     intelBanner.dataset.tone = intel.tone;
+    intelBanner.dataset.kind = intel.kind;
+    intelBanner.dataset.countered = intel.countered ? 'true' : 'false';
     intelBanner.querySelector('img').src = intel.sprite;
     intelCopy.innerHTML = `
       <strong class="battle-tip-heading">${intel.title}</strong>
@@ -166,6 +177,24 @@ export function createGuideUI({ engine, sfx, surface }) {
       intelBanner.classList.add('fading');
       surface.setTimer(() => surface.set(null), 250);
     }, 3250);
+  }
+
+  function handleEncounterIntel(intel) {
+    if (engine.state !== 'playing') return;
+    surface.set(intelBanner);
+    if (intel.kind === 'monster' && !['boss', 'ferryman'].includes(intel.id)) sfx.cue('intel');
+    const resolved = intel.kind === 'hazard' && !intel.countered && isHazardCountered(engine, intel.id)
+      ? getEncounterIntel('hazard', intel.id, { countered: true }) || intel
+      : intel;
+    renderIntelBanner(resolved);
+  }
+
+  function syncActiveIntel() {
+    if (surface.getCurrent() !== intelBanner || activeIntel?.kind !== 'hazard') return;
+    const countered = isHazardCountered(engine, activeIntel.id);
+    if (countered === Boolean(activeIntel.countered)) return;
+    const next = getEncounterIntel('hazard', activeIntel.id, countered ? { countered: true } : undefined);
+    if (next) renderIntelBanner(next);
   }
 
   intelDetails.onclick = () => {
@@ -204,8 +233,13 @@ export function createGuideUI({ engine, sfx, surface }) {
     handleEncounterIntel,
     openMonsterCapsule,
     syncMonsterCapsule,
+    syncActiveIntel,
     getInspectedMonsterId: () => inspectedMonsterId,
     clearMonsterInspection: () => { inspectedMonsterId = null; },
-    clearActiveIntel: () => { activeIntel = null; },
+    clearActiveIntel: () => {
+      activeIntel = null;
+      delete intelBanner.dataset.kind;
+      delete intelBanner.dataset.countered;
+    },
   };
 }

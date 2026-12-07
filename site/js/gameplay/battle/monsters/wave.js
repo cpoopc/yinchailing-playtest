@@ -1,6 +1,29 @@
 import { getEncounterIntel } from '../../../data/combat-guidance.js';
 import { initMonsterTraitState } from '../combat-mechanics.js';
+import {
+  recordTelegraphCanceledPassive, recordTelegraphHit, recordTelegraphInterrupted, recordTelegraphSpawned,
+} from '../tactical-feedback.js';
 import { WORLD, ALL_MONSTER_CONFIGS } from '../../../engine/world.js';
+
+function isTelegraphActive(engine, telegraph) {
+  if (!(telegraph.timer > 0)) return false;
+  const caster = engine.monsters.find(monster => monster.uid === telegraph.casterUid);
+  return caster && caster.hp > 0 && !caster.dead && caster.stunTimer <= 0;
+}
+
+export function snapshotActiveTelegraphs(engine) {
+  return engine.telegraphs.filter(telegraph => isTelegraphActive(engine, telegraph));
+}
+
+export function countActiveTelegraphs(engine) {
+  return snapshotActiveTelegraphs(engine).length;
+}
+
+function snapshotInterruptEntries(engine, preActive) {
+  if (!Array.isArray(preActive)) return snapshotActiveTelegraphs(engine);
+  const beforeEffects = new Set(preActive);
+  return engine.telegraphs.filter(entry => entry.timer > 0 && beforeEffects.has(entry));
+}
 
 export const waveMethods = {
   // ---------- 波次管理 ----------
@@ -113,8 +136,8 @@ export const waveMethods = {
     return m;
   },
 
-  emitEncounterIntel(kind, id) {
-    const intel = getEncounterIntel(kind, id);
+  emitEncounterIntel(kind, id, options) {
+    const intel = getEncounterIntel(kind, id, options);
     if (!intel || this.emittedIntels.has(intel.key)) return;
     this.emittedIntels.add(intel.key);
     this.cb?.onIntel?.(intel);
@@ -145,31 +168,61 @@ export const waveMethods = {
     return picked;
   },
 
-  interruptTelegraphs(msg) {
+  interruptTelegraphs(msg, source = 'other', preActive = null, meta = null) {
     if (this.telegraphs.length === 0) return;
+    // A legacy count can preserve circle totals but cannot identify cast groups.
+    const legacyCount = typeof preActive === 'number';
+    const activeEntries = legacyCount ? [] : snapshotInterruptEntries(this, preActive);
+    const activeCount = legacyCount
+      ? Math.max(0, Math.min(this.telegraphs.length, preActive))
+      : activeEntries.length;
+    recordTelegraphInterrupted(this.tactical, source, activeCount);
+    recordTelegraphCanceledPassive(this.tactical, this.telegraphs.length - activeCount);
     for (const tg of this.telegraphs) {
       this.spawnEffect('text', tg.x, tg.y - 16, { text: '打断!', color: '#52f0be' });
     }
     this.telegraphs = [];
+
+    const groups = new Map();
+    for (const entry of activeEntries) {
+      if (!groups.has(entry.castGroupId)) groups.set(entry.castGroupId, []);
+      groups.get(entry.castGroupId).push(entry);
+    }
+    const sourceId = meta?.sourceId ?? 'other';
+    for (const [castGroupId, entries] of groups) {
+      const [first] = entries;
+      const record = Object.freeze({
+        tick: this.tick, time: this.time, chapterId: this.chapterId,
+        wave: first.wave, interruptWave: this.waveIndex + 1, castGroupId,
+        casterUid: first.casterUid, casterType: first.casterType, label: first.label,
+        source, sourceId, removedCount: entries.length,
+      });
+      this.tactical?.telegraphInterruptRecords?.push(record);
+      this.emitEvent('TELEGRAPH_INTERRUPTED', record);
+    }
     if (msg) this.toast(msg);
   },
 
   spawnTelegraph(caster, count, dmg, label, windup = 2.5) {
+    const castGroupId = this.nextTelegraphGroupId++;
+    const cast = { castGroupId, casterUid: caster.uid, casterType: caster.type, wave: this.waveIndex + 1 };
     for (let i = 0; i < count; i++) {
       const x = WORLD.ROAD_LEFT + (WORLD.ROAD_RIGHT - WORLD.ROAD_LEFT) * (i + 0.5) / count;
       this.telegraphs.push({
         slotId: null, x, y: WORLD.WALL_Y - 14, radius: 32,
-        timer: windup, maxTimer: windup, dmg, casterUid: caster.uid, label,
+        timer: windup, maxTimer: windup, dmg, ...cast, label,
       });
     }
+    recordTelegraphSpawned(this.tactical, count);
+    if (count > 0) this.emitEvent('TELEGRAPH_SPAWNED', { ...cast, count, label, windup });
     this.toast(`⚠ ${caster.cfg.name}蓄力【${label}】轰击灵脉：用铜钟Lv.3或定身符打断`);
   },
 
   updateTelegraphs(dt) {
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i];
-      const caster = this.monsters.find(m => m.uid === tg.casterUid && m.hp > 0);
-      if (!caster || caster.stunTimer > 0) {
+      if (!isTelegraphActive(this, tg)) {
+        recordTelegraphCanceledPassive(this.tactical);
         this.spawnEffect('text', tg.x, tg.y - 12, { text: '蓄力中断', color: '#52f0be' });
         this.telegraphs.splice(i, 1);
         continue;
@@ -181,7 +234,8 @@ export const waveMethods = {
         this.spawnEffect('ring', tg.x, tg.y, { color: '#ff3355', maxR: 54 });
         this.spawnEffect('seal', tg.x, tg.y - 6, { text: '煞', color: '#ff3355' });
         const wallDmg = Math.round(tg.dmg * 0.25);
-        this.damageWall(wallDmg);
+        recordTelegraphHit(this.tactical);
+        this.damageWall(wallDmg, false, 'telegraph');
         this.spawnEffect('text', tg.x, tg.y - 24, { text: `灵脉受创 -${wallDmg}`, color: '#ff6b81' });
         if (this.state === 'ended') return;
       }

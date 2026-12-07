@@ -239,6 +239,7 @@ export const draftMethods = {
       if (option.id === 'B09') this.healWall(this.wallMaxHp * 0.20);
     } else if (option.kind === 'taboo') {
       this.taboos.push(option.id);
+      if (option.id === 'T04') this.t04DrainAccum = 0;
       if (option.id === 'T02') {
         this.wallHp = Math.max(1, Math.round(this.wallHp * 0.70));
         this.wallNoHeal = true;

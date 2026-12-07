@@ -1,4 +1,5 @@
 import { WORLD, dist } from '../../../engine/world.js';
+import { recordHazardTriggered, recordHazardUncounteredTick } from '../tactical-feedback.js';
 
 function hasBuiltLantern(engine) {
   return engine.towers.some(t => t.type === 'lantern' && t.level > 0);
@@ -20,7 +21,17 @@ export function isSoulGustActive(engine) {
 }
 
 function hasSoulGustCounter(engine, gust) {
-  return engine.towers.some(tower => tower.type === gust.counterTower && tower.level > 0);
+  return Boolean(gust && engine.towers.some(tower => tower.type === gust.counterTower && tower.level > 0));
+}
+
+export function isHazardCountered(engine, hazardId) {
+  if (hazardId === 'river_fog') {
+    return Boolean(engine.chapter?.mechanics?.lanternClearsFog && hasBuiltLantern(engine));
+  }
+  if (hazardId === 'soul_gust') {
+    return hasSoulGustCounter(engine, engine.chapter?.mechanics?.soulGust);
+  }
+  return false;
 }
 
 function effectiveSoulGust(engine) {
@@ -31,10 +42,12 @@ function effectiveSoulGust(engine) {
 function warnOnSoulGust(engine, dt) {
   if (!isSoulGustActive(engine)) return;
   const gust = engine.chapter.mechanics.soulGust;
+  const countered = hasSoulGustCounter(engine, gust);
+  if (!countered) recordHazardUncounteredTick(engine.tactical, 'soul_gust', dt);
   if (gustCycleAt(engine.time - dt, gust.interval) === gustCycleAt(engine.time, gust.interval)) return;
 
-  engine.emitEncounterIntel('hazard', 'soul_gust');
-  const countered = hasSoulGustCounter(engine, gust);
+  recordHazardTriggered(engine.tactical, 'soul_gust', countered);
+  engine.emitEncounterIntel('hazard', 'soul_gust', countered ? { countered: true } : undefined);
   engine.playWarning(countered ? 'censer' : 'fog');
   engine.toast(countered ? '残桥阴风刮起，寒阴香炉已平息阴风。' : '残桥阴风刮起，敌方移速提高，灵将攻速降低。');
 }
@@ -66,7 +79,9 @@ export function getChapterEnvMods(engine, hero) {
 export function triggerTideSurge(engine) {
   engine.riverFogActive = true;
   engine.riverFogTimer = Math.max(engine.riverFogTimer, engine.chapter.theme?.fogDuration || 7);
-  engine.emitEncounterIntel('hazard', 'river_fog');
+  const countered = isHazardCountered(engine, 'river_fog');
+  recordHazardTriggered(engine.tactical, 'river_fog', countered);
+  engine.emitEncounterIntel('hazard', 'river_fog', countered ? { countered: true } : undefined);
   engine.shake = Math.max(engine.shake, 9);
 }
 
@@ -84,12 +99,15 @@ export function updateChapterHazards(engine, dt) {
       if (engine.riverFogCycleTimer <= 0) {
         engine.riverFogActive = true;
         engine.riverFogTimer = engine.chapter.theme.fogDuration || 7;
-        engine.emitEncounterIntel('hazard', 'river_fog');
         const hasLantern = hasBuiltLantern(engine);
+        const countered = Boolean(engine.chapter.mechanics?.lanternClearsFog && hasLantern);
+        recordHazardTriggered(engine.tactical, 'river_fog', countered);
+        engine.emitEncounterIntel('hazard', 'river_fog', countered ? { countered: true } : undefined);
         engine.playWarning(hasLantern ? 'lantern' : 'fog');
         engine.toast(hasLantern ? '🏮 阴河雾潮涌起，聚魂灯塔已驱散迷雾！' : '🌫 阴河雾潮涌起：敌军加速、我方攻速略降');
       }
     }
+    if (isRiverFogEffective(engine)) recordHazardUncounteredTick(engine.tactical, 'river_fog', dt);
   }
   if (engine.chapter.mechanics?.hasFlankCurrent && !engine.flankCurrentTriggered && engine.waveIndex >= 1 && engine.waveIndex < engine.waves.length - 1) {
     const waveDur = engine.waves[engine.waveIndex]?.duration || 20;

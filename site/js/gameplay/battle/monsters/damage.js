@@ -1,5 +1,6 @@
 import { HERO_PROJECTILE_PROFILES, resolveMonsterHitModifiers } from '../combat-mechanics.js';
 import { applyElementReaction, resolveHitElement } from '../reactions.js';
+import { recordWallDamage, recordWallShieldGained } from '../tactical-feedback.js';
 import { WORLD, dist } from '../../../engine/world.js';
 
 export const monsterDamageMethods = {
@@ -276,14 +277,15 @@ export const monsterDamageMethods = {
     return 0;
   },
 
-  damageWall(amount, fromTaboo = false) {
+  damageWall(amount, fromTaboo = false, source = fromTaboo ? 'taboo' : 'melee') {
     if (this.state === 'ended') return;
     const reduced = !fromTaboo && this.wallDmgReduce > 0 ? amount * (1 - this.wallDmgReduce) : amount;
     const dangerHp = this.wallMaxHp * 0.35;
     const wasSafe = this.wallHp > dangerHp;
     let damage = Math.round(reduced);
+    let absorbed = 0;
     if (!fromTaboo && this.wallShield > 0 && damage > 0) {
-      const absorbed = Math.min(this.wallShield, damage);
+      absorbed = Math.min(this.wallShield, damage);
       this.wallShield = Math.max(0, Math.round(this.wallShield - absorbed));
       damage -= absorbed;
       this.emitAudio('cue', 'shield');
@@ -294,9 +296,21 @@ export const monsterDamageMethods = {
       });
     }
     this.wallHp -= damage;
+    recordWallDamage(this.tactical, damage, absorbed, source, fromTaboo);
     this.emitEvent('WALL_DAMAGED', { damage, wallHp: Math.max(0, this.wallHp), wallShield: this.wallShield, fromTaboo });
     this.wallFlash = 1.0;
-    this.shake = Math.max(this.shake, damage > 0 ? 5 : 2.2);
+    if (source === 'taboo_T04' && fromTaboo) {
+      this.shake = Math.max(this.shake, 1.2);
+      if (damage > 0) {
+        this.spawnEffect('text', WORLD.W / 2, WORLD.WALL_Y - 22, {
+          text: `燃魂 -${damage}`,
+          color: '#e7ad75',
+          maxLife: 0.7,
+        });
+      }
+    } else {
+      this.shake = Math.max(this.shake, damage > 0 ? 5 : 2.2);
+    }
 
     if (!fromTaboo && this.hasArtifact('A04') && this.baguaMirrorCd <= 0) {
       this.baguaMirrorCd = 15;
@@ -336,7 +350,10 @@ export const monsterDamageMethods = {
     const next = Math.min(cap, Math.round((this.wallShield || 0) + amount));
     const gained = Math.max(0, next - (this.wallShield || 0));
     this.wallShield = next;
-    if (gained > 0) this.emitHud();
+    if (gained > 0) {
+      recordWallShieldGained(this.tactical, gained);
+      this.emitHud();
+    }
     return gained;
   },
 };

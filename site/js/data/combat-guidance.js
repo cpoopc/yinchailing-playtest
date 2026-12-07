@@ -163,17 +163,34 @@ export const STATUS_EFFECT_GLOSSARY = {
   ],
 };
 
-export function getEncounterIntel(kind, id) {
+export function getEncounterIntel(kind, id, options = {}) {
+  const countered = Boolean(options?.countered);
   if (kind === 'monster' && id !== 'ghost' && Object.hasOwn(MONSTER_GUIDANCE_MAP, id)) {
     const { name, sprite, briefTip, traits } = MONSTER_GUIDANCE_MAP[id];
     return { key: `${kind}:${id}`, kind, id, title: name, sprite, summary: briefTip,
       targetTab: 'monsters', targetId: id, tone: traits[0].tone };
   }
   if (kind === 'hazard' && id === riverFog.id) {
+    if (countered) {
+      return {
+        key: `${kind}:${id}`, kind, id, title: `${riverFog.name} · 已驱散`,
+        sprite: './assets/sprites/tower_lantern.png',
+        summary: '已建聚魂灯塔，雾潮已被驱散，敌方移速与我方攻速不受影响。',
+        targetTab: 'status', targetId: id, tone: 'jade', countered: true,
+      };
+    }
     return { key: `${kind}:${id}`, kind, id, title: riverFog.name, sprite: './assets/sprites/tower_lantern.png',
       summary: `${riverFog.desc}${riverFog.counter}`, targetTab: 'status', targetId: id, tone: riverFog.tone };
   }
   if (kind === 'hazard' && id === soulGust.id) {
+    if (countered) {
+      return {
+        key: `${kind}:${id}`, kind, id, title: `${soulGust.name} · 已平息`,
+        sprite: './assets/sprites/tower_censer.png',
+        summary: '已建寒阴香炉，阴风已被平息，敌方移速与灵将攻速不受影响。',
+        targetTab: 'status', targetId: id, tone: 'jade', countered: true,
+      };
+    }
     return { key: `${kind}:${id}`, kind, id, title: soulGust.name, sprite: './assets/sprites/tower_censer.png',
       summary: `${soulGust.desc}${soulGust.counter}`, targetTab: 'status', targetId: id, tone: soulGust.tone };
   }

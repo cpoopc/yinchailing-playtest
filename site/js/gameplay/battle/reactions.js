@@ -1,4 +1,5 @@
 import { dist } from '../../engine/world.js';
+import { REACTION_NAMES, recordReaction } from './tactical-feedback.js';
 
 export const VALID_ELEMENTS = Object.freeze(['fire', 'frost', 'thunder', 'soul']);
 
@@ -28,7 +29,7 @@ export const ELEMENT_REACTIONS = Object.freeze({
   __proto__: null,
   'fire+frost': Object.freeze({
     id: 'melt_shatter',
-    name: '融煞爆汽',
+    name: REACTION_NAMES.melt_shatter,
     badge: '🔥❄ 融煞爆汽!',
     color: '#ff944d',
     secondary: '#6be4ff',
@@ -38,7 +39,7 @@ export const ELEMENT_REACTIONS = Object.freeze({
   }),
   'soul+thunder': Object.freeze({
     id: 'thunder_bind',
-    name: '天雷拘魂',
+    name: REACTION_NAMES.thunder_bind,
     badge: '⚡魂 天雷拘魂!',
     color: '#d494ff',
     secondary: '#ffe27a',
@@ -48,7 +49,7 @@ export const ELEMENT_REACTIONS = Object.freeze({
   }),
   'frost+thunder': Object.freeze({
     id: 'frost_crack',
-    name: '寒电裂骨',
+    name: REACTION_NAMES.frost_crack,
     badge: '❄⚡ 寒电裂骨!',
     color: '#6ce4ff',
     secondary: '#ffe27a',
@@ -58,7 +59,7 @@ export const ELEMENT_REACTIONS = Object.freeze({
   }),
   'fire+soul': Object.freeze({
     id: 'soul_blaze',
-    name: '业火焚魂',
+    name: REACTION_NAMES.soul_blaze,
     badge: '🔥魂 业火焚魂!',
     color: '#ff5c48',
     secondary: '#7cf0c2',
@@ -140,6 +141,7 @@ export function applyElementReaction(engine, monster, element, sourceHero, hitDa
   monster.elemAura = null;
   monster.elemAuraUntil = 0;
   monster.reactionReadyAt = now + REACTION_ICD;
+  recordReaction(engine.tactical, reaction);
 
   const baseHit = Math.max(0, Number.isFinite(hitDamage) ? hitDamage : 0);
   const dmgOpts = {

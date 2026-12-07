@@ -103,7 +103,7 @@ export const monsterAiMethods = {
             m.boltTimer = m.cfg.spiritBolt.interval || 2.2;
             const target = { x: clamp(m.x, WORLD.ROAD_LEFT + 28, WORLD.ROAD_RIGHT - 28), y: WORLD.WALL_Y };
             this.spawnProjectile(m, target, m.cfg.color, 'orb', () => {
-              this.damageWall(Math.round(m.cfg.atk * 0.6));
+              this.damageWall(Math.round(m.cfg.atk * 0.6), false, 'bolt');
             }, { element: 'soul', sub: true, fixedTarget: true });
           }
         }

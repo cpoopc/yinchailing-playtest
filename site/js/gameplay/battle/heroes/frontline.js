@@ -154,7 +154,7 @@ export const frontlineSkills = {
         });
       }
       if (Array.isArray(engine.telegraphs) && engine.telegraphs.length > 0) {
-        engine.telegraphs = [];
+        engine.interruptTelegraphs(null, 'hero', null, { sourceId: 'hero:U02', heroId: hero.id, heroUid: hero.uid });
         engine.spawnEffect('text', WORLD.W / 2, hero.y - 54, {
           text: '🪨 泰山震断蓄力!',
           color: '#ffe082',

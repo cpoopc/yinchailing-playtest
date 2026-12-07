@@ -1,3 +1,6 @@
+import { createEntrustmentStore } from '../gameplay/entrustment/storage.js';
+import { getEntrustmentChallenge, isEntrustmentUnlocked } from '../gameplay/entrustment/config.js';
+import { renderEntrustmentDetailSheet } from './entrustment-ui.js';
 import { HERO_CONFIGS } from '../data/config.js';
 import { META_CONSTANTS } from '../gameplay/meta/store.js';
 import { sfx } from '../audio/sfx.js';
@@ -11,7 +14,7 @@ import { relicsPanel, summonPanel, summonResultSheet, trialsPanel } from './pane
 
 const { currencyNames, squadLimit } = META_CONSTANTS;
 
-export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
+export function createMetaUI({ mountEl, store, chapters, entrustmentStore = createEntrustmentStore(), onStartBattle, onStartEntrustment }) {
   const doc = mountEl.ownerDocument;
   const overlay = doc.createElement('section');
   overlay.id = 'home-overlay';
@@ -110,6 +113,8 @@ export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
   let relicSubTab = 'wall';
   let trialSubTab = 'dungeons';
   let openHeroId = null;
+  let openEntrustmentId = null;
+  let entrustmentStarting = false;
   let pendingPulls = null;
   let idleTimer;
   let toastTimer;
@@ -201,11 +206,14 @@ export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
     }
     if (activeDrawer === 'heroes') body.innerHTML = heroesPanel(state);
     if (activeDrawer === 'relics') body.innerHTML = relicsPanel(state, store, relicSubTab);
-    if (activeDrawer === 'battle') body.innerHTML = battlePanel(state, store, chapters);
+    if (activeDrawer === 'battle') body.innerHTML = battlePanel(state, store, chapters, entrustmentStore);
     if (activeDrawer === 'summon') body.innerHTML = summonPanel(state, store);
     if (activeDrawer === 'trial') body.innerHTML = trialsPanel(store, chapters, trialSubTab);
 
-    if (openHeroId && HERO_CONFIGS[openHeroId]) {
+    const challenge = getEntrustmentChallenge(openEntrustmentId);
+    if (challenge && isEntrustmentUnlocked(state, challenge)) {
+      sheetHost.innerHTML = renderEntrustmentDetailSheet(challenge, entrustmentStore.getChallengeRecord(challenge.challengeId, challenge.contentVersion));
+    } else if (openHeroId && HERO_CONFIGS[openHeroId]) {
       sheetHost.innerHTML = heroModalSheet(HERO_CONFIGS[openHeroId], state.heroes[openHeroId], state);
     } else if (pendingPulls && pendingPulls.length > 0) {
       sheetHost.innerHTML = summonResultSheet(pendingPulls);
@@ -231,6 +239,7 @@ export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
   function closeSheet() {
     const heroId = openHeroId;
     openHeroId = null;
+    openEntrustmentId = null;
     pendingPulls = null;
     refresh();
     const returnControl = heroId
@@ -298,6 +307,29 @@ export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
       body.scrollTop = 0;
       return;
     }
+    if (action === 'openEntrustment' || action === 'startEntrustment') {
+      const challenge = getEntrustmentChallenge(id);
+      if (!challenge || !isEntrustmentUnlocked(store.getState(), challenge) || (action === 'startEntrustment' && !onStartEntrustment)) {
+        showToast('本次委托暂不可用');
+        return;
+      }
+      if (action === 'openEntrustment') {
+        openEntrustmentId = id;
+        refresh();
+        sheetHost.querySelector('.meta-sheet-close')?.focus();
+      } else if (!entrustmentStarting && !overlay.hidden) {
+        entrustmentStarting = true;
+        try {
+          const started = onStartEntrustment(challenge.challengeId);
+          if (started === false) entrustmentStarting = false;
+          if (started && typeof started.then === 'function') started.catch(() => { entrustmentStarting = false; showToast('本次委托暂不可用'); });
+        } catch {
+          entrustmentStarting = false;
+          showToast('本次委托暂不可用');
+        }
+      }
+      return;
+    }
     if (action === 'openHero') {
       sfx.woodblock(545);
       openHeroId = id;
@@ -348,10 +380,12 @@ export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
   refresh();
   return {
     show() {
+      entrustmentStarting = false;
       overlay.hidden = false;
       activeDrawer = null;
       drawerOpener = null;
       openHeroId = null;
+      openEntrustmentId = null;
       pendingPulls = null;
       refresh();
       if (idleTimer === undefined) idleTimer = setInterval(refreshIdle, 15_000);
@@ -362,6 +396,19 @@ export function createMetaUI({ mountEl, store, chapters, onStartBattle }) {
       idleTimer = undefined;
     },
     refresh,
+    openEntrustmentDetail(challengeId) {
+      entrustmentStarting = false;
+      overlay.hidden = false;
+      activeDrawer = 'battle';
+      openHeroId = null;
+      pendingPulls = null;
+      const challenge = getEntrustmentChallenge(challengeId);
+      openEntrustmentId = challenge && isEntrustmentUnlocked(store.getState(), challenge) ? challengeId : null;
+      refresh();
+      if (openEntrustmentId) sheetHost.querySelector('.meta-sheet-close')?.focus();
+      else { showToast('本次委托暂不可用'); drawerClose.focus(); }
+      if (idleTimer === undefined) idleTimer = setInterval(refreshIdle, 15_000);
+    },
     formatSettlementHtml,
   };
 }

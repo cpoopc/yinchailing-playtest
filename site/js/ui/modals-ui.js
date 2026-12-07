@@ -1,7 +1,12 @@
+import { getEntrustmentForChapter } from '../gameplay/entrustment/config.js';
+import { text } from '../meta/helpers.js';
+import { renderFirstClearEntrustmentPrompt, renderEntrustmentSettlementHtml, formatEntrustmentSourcesText } from '../meta/entrustment-ui.js';
 import { FACTIONS, HERO_CONFIGS, TALISMAN_CONFIGS } from '../data/config.js';
 import { getChapter } from '../data/chapters.js';
 import { renderArtifactIcon } from '../data/artifacts.js';
 import { ELEMENT_BULLETS, getHeroSkillTree, isSkillNodeUnlocked } from '../data/skill-tree.js';
+import { getDraftCardContextHint } from '../gameplay/battle/draft-hints.js';
+import { buildSettlementAttribution } from '../gameplay/battle/tactical-feedback.js';
 
 export function renderContribRows(summary, showTitle = false) {
   if (!summary || !summary.rows || summary.rows.length === 0) {
@@ -33,6 +38,7 @@ export function renderContribRows(summary, showTitle = false) {
 export function createModalsUI({
   engine, metaStore, metaUI, sfx, music, surface,
   onSyncHud, onClearDrag, getActiveChapterId,
+  entrustmentStore, getActiveEntrustmentSession, onOpenEntrustmentFromClear, onDispatchCommand,
 }) {
   const startOverlay = document.getElementById('start-overlay');
   const captainPicker = document.getElementById('captain-picker');
@@ -49,6 +55,7 @@ export function createModalsUI({
   const endSeal = document.getElementById('end-seal');
   const endTitle = document.getElementById('end-title');
   const endDesc = document.getElementById('end-desc');
+  const endTactical = document.getElementById('end-tactical');
   const endStats = document.getElementById('end-stats');
   const endContrib = document.getElementById('end-contrib');
   const endSettlement = document.getElementById('end-settlement');
@@ -71,6 +78,8 @@ export function createModalsUI({
   let draftInputLocked = false;
   let draftLockTimer = null;
   let battleSettled = false;
+  let lastEndAttribution = null;
+  let lastEndEntrustmentResult = null;
 
   // ---------- 技能树弹窗 ----------
   function closeSkillTreeModal() {
@@ -227,12 +236,17 @@ export function createModalsUI({
           : opt.kind === 'artifact'
             ? renderArtifactIcon(opt.id)
             : '';
+        const contextHint = getDraftCardContextHint(engine, opt);
+        const contextHintHtml = contextHint
+          ? `<div class="card-context-hint" data-hint-kind="${contextHint.kind}">${contextHint.text}</div>`
+          : '';
         btn.innerHTML = `
           <div class="draft-card-row">
             ${thumbHtml}
             <div class="draft-card-body">
               <div class="card-top"><span class="card-name">${opt.name}</span><span class="card-tag">${opt.tag}</span></div>
               <div class="card-desc">${opt.desc}</div>
+              ${contextHintHtml}
             </div>
           </div>
         `;
@@ -242,7 +256,8 @@ export function createModalsUI({
         sfx.woodblock(opt.kind === 'taboo' ? 280 : 620);
         draftOverlay.classList.add('hidden');
         draftOverlay.classList.remove('peeking');
-        engine.selectDraftOption(opt);
+        if (getActiveEntrustmentSession?.() && onDispatchCommand) onDispatchCommand({ type: 'SELECT_DRAFT', payload: { optionId: opt.id } });
+        else engine.selectDraftOption(opt);
         onSyncHud();
       };
       draftCards.appendChild(btn);
@@ -263,7 +278,8 @@ export function createModalsUI({
 
   btnRefresh.onclick = () => {
     if (draftInputLocked) return;
-    engine.refreshDraft();
+    if (getActiveEntrustmentSession?.() && onDispatchCommand) onDispatchCommand({ type: 'REFRESH_DRAFT' });
+    else engine.refreshDraft();
   };
 
   const startPeek = () => draftOverlay.classList.add('peeking');
@@ -274,6 +290,42 @@ export function createModalsUI({
 
   // ---------- 结算弹窗 ----------
   function renderEndModal(res) {
+    const session = getActiveEntrustmentSession?.() ?? null;
+    if (session) {
+      const result = session.finalize(res);
+      if (!result) return;
+      const saveOutcome = entrustmentStore ? entrustmentStore.recordAttempt(result) : { ok: false, persisted: false };
+      lastEndEntrustmentResult = { result, saveOutcome };
+      music.setScene(result.victory ? 'victory' : 'defeat');
+      surface.set(null);
+      draftOverlay.classList.add('hidden');
+      endOverlay.classList.remove('hidden');
+      const defeated = result.outcome === 'defeated';
+      endSeal.textContent = result.outcome === 'completed' ? '委托完成' : defeated ? '防线失守' : '仍待打断';
+      endSeal.classList.toggle('is-defeat', defeated);
+      endOverlay.querySelector('.end-card')?.classList.toggle('is-defeat', defeated);
+      endTitle.textContent = endSeal.textContent;
+      endDesc.textContent = result.outcome === 'completed'
+        ? '已打断尸王蓄力并守住灵脉。'
+        : defeated
+          ? (result.interruptedRounds > 0
+            ? `已打断尸王蓄力 ${result.interruptedRounds} 轮（${result.interruptedCircles} 处红圈），但灵脉失守，下局稳住防线即可完成。`
+            : '灵脉失守，本次委托未完成。')
+          : '已守住灵脉，尚未打断尸王蓄力';
+      lastEndAttribution = null;
+      if (endTactical) {
+        endTactical.innerHTML = `<div class="end-tactical-row"><span class="end-tactical-badge">委托实况</span><span class="end-tactical-text">打断 ${text(result.interruptedRounds)} 轮 / ${text(result.interruptedCircles)} 圈 · ${text(formatEntrustmentSourcesText(result.sources))} · 灵脉 ${text(result.wallHp)}/${text(result.wallMaxHp)} + 护盾 ${text(result.wallShield)} · ${text(result.durationSec)} 秒</span></div><div class="end-tactical-row is-advice"><span class="end-tactical-badge">再战建议</span><span class="end-tactical-text">${text(result.advice)}</span></div>`;
+        endTactical.classList.remove('hidden');
+      }
+      endStats.innerHTML = '';
+      if (endContrib) endContrib.innerHTML = '';
+      if (endSettlement) endSettlement.innerHTML = renderEntrustmentSettlementHtml(result, saveOutcome);
+      document.getElementById('btn-restart').textContent = '再试同一委托';
+      document.getElementById('btn-back-home').textContent = '返回委托详情';
+      return;
+    }
+    document.getElementById('btn-restart').textContent = '再战本关';
+    document.getElementById('btn-back-home').textContent = '返回主城';
     music.setScene(res.victory ? 'victory' : 'defeat');
     surface.set(null);
     draftOverlay.classList.add('hidden');
@@ -286,7 +338,27 @@ export function createModalsUI({
     endTitle.textContent = res.victory ? `${ch.name}平定` : '阴脉枯竭';
     endDesc.textContent = res.victory
       ? `${ch.name}鬼潮已伏诛，镇魂灵脉安然无恙！`
-      : `坚守至第 ${res.wave} 波，鬼潮势不可挡……回主城强化后再战！`;
+      : `坚守至第 ${res.wave} / ${totalWaves} 波，镇魂灵脉失守。`;
+    lastEndAttribution = res.attribution || buildSettlementAttribution(res);
+    if (endTactical) {
+      if (lastEndAttribution && (lastEndAttribution.fact || lastEndAttribution.advice)) {
+        endTactical.dataset.evidenceKey = lastEndAttribution.evidenceKey || '';
+        endTactical.innerHTML = `
+          <div class="end-tactical-row">
+            <span class="end-tactical-badge">本局复盘</span>
+            <span class="end-tactical-text">${lastEndAttribution.fact}</span>
+          </div>
+          <div class="end-tactical-row is-advice">
+            <span class="end-tactical-badge">再战建议</span>
+            <span class="end-tactical-text">${lastEndAttribution.advice}</span>
+          </div>
+        `;
+        endTactical.classList.remove('hidden');
+      } else {
+        endTactical.innerHTML = '';
+        endTactical.classList.add('hidden');
+      }
+    }
     endStats.innerHTML = `
       <div class="stat-box"><div class="stat-k">到达波次</div><div class="stat-v">第 ${res.wave} / ${totalWaves} 波</div></div>
       <div class="stat-box"><div class="stat-k">斩杀邪祟</div><div class="stat-v">${res.kills} 只</div></div>
@@ -310,6 +382,13 @@ export function createModalsUI({
           ...reward,
           newBestiaryCount: metaStore.getLastNewBestiaryCount(),
         });
+        if (reward.firstClear === true && ch.id === 'ch1') {
+          const challenge = getEntrustmentForChapter(ch.id);
+          if (challenge) {
+            endSettlement.insertAdjacentHTML('beforeend', renderFirstClearEntrustmentPrompt(challenge));
+            endSettlement.querySelector('[data-action="openEntrustmentFromClear"]')?.addEventListener('click', () => onOpenEntrustmentFromClear?.(challenge.challengeId));
+          }
+        }
         metaUI.refresh();
       }
     }
@@ -325,8 +404,17 @@ export function createModalsUI({
     closeStats: () => statsPopClose.click(),
     getSelectedCaptain: () => selectedCaptain,
     getSelectedTalisman: () => selectedTalisman,
+    getLastEndAttribution: () => lastEndAttribution,
+    getLastEndEntrustmentResult: () => lastEndEntrustmentResult,
     resetForLaunch() {
       battleSettled = false;
+      lastEndAttribution = null;
+      lastEndEntrustmentResult = null;
+      if (endTactical) {
+        endTactical.innerHTML = '';
+        endTactical.classList.add('hidden');
+        delete endTactical.dataset.evidenceKey;
+      }
       startOverlay.classList.add('hidden');
       endOverlay.classList.add('hidden');
       skillTreeOverlay.classList.add('hidden');

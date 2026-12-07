@@ -1,5 +1,7 @@
 import { TOWER_CONFIGS } from '../../../data/config.js';
 import { WORLD, dist } from '../../../engine/world.js';
+import { isSoulGustActive } from '../chapters/hazards.js';
+import { recordHazardCountered } from '../tactical-feedback.js';
 
 export const TOWER_STRATEGIES = Object.freeze({
   __proto__: null,
@@ -47,7 +49,9 @@ export const TOWER_STRATEGIES = Object.freeze({
       if (!m.cfg.isBoss) m.y = Math.max(30, m.y - kb);
     }
     if (t.level >= 3 && engine.telegraphs.length > 0 && inRange.some(m => m.cfg.isElite || m.cfg.isBoss)) {
-      engine.interruptTelegraphs('🔔 镇尸铜钟 Lv.3 震断了敌人蓄力！');
+      engine.interruptTelegraphs('🔔 镇尸铜钟 Lv.3 震断了敌人蓄力！', 'bell', null, {
+        sourceId: 'tower:bell:lv3', towerSlotId: t.id, towerType: t.type, towerLevel: t.level,
+      });
     }
     engine.spawnEffect('ring', t.x, t.y, { color: cfg.color, maxR: rangePx * 0.7 });
   },
@@ -78,15 +82,21 @@ export function buildOrUpgradeTower(slotId, typeId) {
     const cost = this.getTowerCost(typeId, 0);
     if (this.soulfire < cost) return false;
     this.soulfire -= cost;
+    const firstOfType = !this.towers.some(t => t.type === typeId && t.level > 0);
     tower.type = typeId;
     tower.level = 1;
     this.emitAudio('cue', 'build');
-    if (tower.type === 'lantern' && this.riverFogActive && this.chapter.mechanics?.lanternClearsFog) {
+    const clearsFog = tower.type === 'lantern' && this.riverFogActive && this.chapter.mechanics?.lanternClearsFog;
+    const calmsGust = tower.type === this.chapter.mechanics?.soulGust?.counterTower && isSoulGustActive(this);
+    if (clearsFog) {
+      if (firstOfType) recordHazardCountered(this.tactical, 'river_fog');
       this.playWarning('lantern');
     }
+    if (calmsGust && firstOfType) recordHazardCountered(this.tactical, 'soul_gust');
     tower.cdTimer = 0.2;
     this.spawnEffect('ring', tower.x, tower.y, { color: cfg.color, maxR: 42 });
-    this.toast(`建成 ${cfg.name} Lv.1（${this.getBuiltTowerCount()}/${this.maxTowers}）`);
+    const counterSuffix = clearsFog ? ' · 阴河雾潮已驱散！' : calmsGust ? ' · 残桥阴风已平息！' : '';
+    this.toast(`建成 ${cfg.name} Lv.1（${this.getBuiltTowerCount()}/${this.maxTowers}）${counterSuffix}`);
   } else {
     const cfg = TOWER_CONFIGS[tower.type];
     if (tower.level >= 3) return false;

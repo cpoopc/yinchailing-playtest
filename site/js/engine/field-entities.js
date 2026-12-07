@@ -1,4 +1,5 @@
 import { HERO_PROJECTILE_PROFILES } from '../gameplay/battle/combat-mechanics.js';
+import { T04_WALL_DRAIN } from '../data/config.js';
 import { castTalisman } from '../gameplay/battle/talismans/strategies.js';
 import {
   getBuiltTowerCount, getTowerCost, buildOrUpgradeTower, updateTowers,
@@ -12,6 +13,15 @@ export const fieldEntityMethods = {
   castTalisman,
 
   updateGlobalPassives(dt) {
+    if (this.hasTaboo('T04')) {
+      this.t04DrainAccum = (this.t04DrainAccum || 0) + dt;
+      while (this.t04DrainAccum + 1e-9 >= T04_WALL_DRAIN.interval) {
+        this.t04DrainAccum = Math.max(0, this.t04DrainAccum - T04_WALL_DRAIN.interval);
+        const drain = Math.max(1, Math.round(this.wallMaxHp * T04_WALL_DRAIN.maxHpRatio));
+        const actual = Math.min(drain, Math.max(0, this.wallHp - T04_WALL_DRAIN.minWallHp));
+        if (actual > 0) this.damageWall(actual, true, 'taboo_T04');
+      }
+    }
     // B18 定身黄符
     if (this.getBuffStack('B18') > 0 && this.monsters.length > 0) {
       this.autoStunTimer -= dt;
@@ -68,7 +78,7 @@ export const fieldEntityMethods = {
         z.tickTimer = 0.5;
         if (z.kind === 'poison') {
           if (z.y + z.radius >= WORLD.WALL_Y - 36) {
-            this.damageWall(Math.round(z.dps * 0.5));
+            this.damageWall(Math.round(z.dps * 0.5), false, 'poison');
             if (this.state === 'ended') return;
           }
         } else if (z.kind === 'frost_mist') {

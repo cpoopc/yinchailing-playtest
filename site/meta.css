@@ -1663,3 +1663,19 @@
     transition: none !important;
   }
 }
+
+/* 镇煞委托：独立进度与试用说明 */
+.entrust-card, #home-overlay .entrust-block { min-width: 0; overflow-wrap: anywhere; margin: 10px 0; padding: 10px; border: 1px solid rgba(216,186,134,.45); border-radius: 8px; background: rgba(14,27,26,.85); color: #e4d8b9; }
+.entrust-card strong { display: block; margin: 5px 0; color: #efd39a; }
+.entrust-card p, #home-overlay .entrust-block p { margin: 5px 0; font-size: 12px; line-height: 1.5; }
+.entrust-badge { display: inline-block; color: #8fdfc3; font-size: 11px; }
+#home-overlay .entrust-sheet { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+#home-overlay .entrust-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; font-size: 12px; }
+#home-overlay .entrust-grid span { padding: 6px; background: rgba(0,0,0,.24); }
+#home-overlay .entrust-block h4 { color: #efd39a; }
+#home-overlay .entrust-block details { margin: 6px 0; }
+#home-overlay .entrust-block summary { cursor: pointer; color: #8fdfc3; }
+#home-overlay .entrust-footer { display: flex; flex-wrap: wrap; gap: 8px; }
+#home-overlay .entrust-footer p { width: 100%; font-size: 11px; }
+#home-overlay .entrust-footer button { flex: 1 1 110px; }
+.entrust-warning { color: #ffbf93; }

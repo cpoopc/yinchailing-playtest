@@ -62,10 +62,18 @@
         </div>
       </header>
 
+      <section id="intel-banner" class="battle-tip intel-banner hidden" aria-label="阴司情报">
+        <img class="battle-tip-image" alt="" />
+        <div id="intel-copy" class="battle-tip-copy" role="status"></div>
+        <button id="intel-details" class="battle-tip-link" type="button">详情 ›</button>
+        <button id="intel-close" class="mini-close" type="button" aria-label="关闭情报">✕</button>
+      </section>
+
       <!-- 主战场 Canvas -->
       <main id="stage-wrap">
         <canvas id="battle-canvas"></canvas>
         <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+        <div id="first-minute-cue" class="first-minute-cue hidden" role="status" aria-live="polite"></div>
 
         <!-- 实时伤害与贡献统计浮层 -->
         <div id="stats-popover" class="stats-popover hidden" role="dialog" aria-label="实时战斗统计">
@@ -84,12 +92,6 @@
           </div>
           <div id="tower-menu-body" class="tower-menu-body"></div>
         </div>
-        <section id="intel-banner" class="battle-tip intel-banner hidden" aria-label="阴司情报">
-          <img class="battle-tip-image" alt="" />
-          <div id="intel-copy" class="battle-tip-copy" role="status"></div>
-          <button id="intel-details" class="battle-tip-link" type="button">详情 ›</button>
-          <button id="intel-close" class="mini-close" type="button" aria-label="关闭情报">✕</button>
-        </section>
 
         <section id="monster-capsule" class="battle-tip monster-capsule hidden" aria-label="邪祟状态">
           <div class="battle-tip-copy">
@@ -210,12 +212,22 @@
         </div>
       </div>
 
+      <div id="entrustment-pause-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="entrust-pause-title">
+        <div class="entrust-pause-card">
+          <h2 id="entrust-pause-title">镇煞委托 · 已暂停</h2>
+          <p>打断尸王蓄力并守住灵脉</p><p>Seed 41001 · 试用档位</p>
+          <button id="btn-entrust-resume" class="primary-cta" type="button">继续挑战</button>
+          <button id="btn-entrust-quit" class="ghost-btn" type="button">退出委托</button>
+          <div id="entrust-quit-confirm" class="hidden"><p>确认退出当前委托？未结算进度将丢弃，已完成的本机记录不受影响。</p><button id="btn-entrust-quit-confirm" class="ghost-btn" type="button">确认退出</button><button id="btn-entrust-quit-cancel" class="ghost-btn" type="button">继续战斗</button></div>
+        </div>
+      </div>
       <!-- 结算弹窗 -->
       <div id="end-overlay" class="modal-overlay hidden">
         <div class="end-card">
           <div id="end-seal" class="title-seal">镇煞</div>
           <h2 id="end-title" class="end-title">荒村平定</h2>
           <p id="end-desc" class="end-desc">成功击退百年尸王，守住镇魂灵脉！</p>
+          <div id="end-tactical" class="end-tactical hidden" aria-label="本局复盘与再战建议"></div>
           <div id="end-stats" class="end-stats"></div>
           <div id="end-contrib" class="end-contrib"></div>
           <div id="end-settlement"></div>

@@ -4,9 +4,16 @@ import {
 } from '../data/config.js';
 import { HERO_PROJECTILE_PROFILES } from '../gameplay/battle/combat-mechanics.js';
 import { ELEMENT_BULLETS } from '../data/skill-tree.js';
+import { evaluateFirstMinuteCue } from '../gameplay/battle/tactical-feedback.js';
 
 const TOWER_ROLES = { censer: '群体减速', lantern: '攻速回怒', bell: '震退打断' };
 const FLAME_ICON = '<svg class="hud-icon" aria-hidden="true"><use href="#icon-flame"/></svg>';
+
+export function getTowerUpgradeHint(type, level) {
+  return type === 'bell' && level === 2
+    ? `三级解锁震断：${TOWER_CONFIGS.bell.cd} 秒脉冲命中射程内正在蓄力的精英或首领时，打断蓄力`
+    : '';
+}
 
 function towerThumb(type) {
   return `<img class="tower-thumb" src="./assets/sprites/tower_${type}.png" alt="" />`;
@@ -22,7 +29,8 @@ function towerStats(type, level) {
 
 export function createTowerHudUI({
   engine, sfx, surface,
-  onOpenSkillTree, onSyncMonsterCapsule, onRenderStats,
+  onOpenSkillTree, onSyncMonsterCapsule, onRenderStats, isDragging,
+  isEntrustmentMode, onDispatchCommand, onPauseChanged,
 }) {
   const waveText = document.getElementById('wave-text');
   const soulfireText = document.getElementById('soulfire-text');
@@ -45,6 +53,7 @@ export function createTowerHudUI({
   const btnAutoUlt = document.getElementById('btn-auto-ult');
 
   const toastBanner = document.getElementById('toast-banner');
+  const firstMinuteCueEl = document.getElementById('first-minute-cue');
   const towerMenu = document.getElementById('tower-menu');
   const towerMenuTitle = document.getElementById('tower-menu-title');
   const towerMenuBody = document.getElementById('tower-menu-body');
@@ -53,6 +62,67 @@ export function createTowerHudUI({
   const ultSlots = new Map();
   let activeTowerSlotId = null;
   let previewTowerType = null;
+  let firstMinuteCueShown = false;
+  let activeFirstMinuteCue = null;
+  let firstMinuteCueExpireAt = 0;
+
+  function hideFirstMinuteCue() {
+    activeFirstMinuteCue = null;
+    firstMinuteCueExpireAt = 0;
+    if (firstMinuteCueEl) {
+      firstMinuteCueEl.classList.add('hidden');
+      firstMinuteCueEl.textContent = '';
+      delete firstMinuteCueEl.dataset.cueKind;
+    }
+  }
+
+  function isActiveCueConsumed(cue) {
+    if (!cue) return true;
+    if (cue.actionType === 'ult') {
+      if (engine.autoUlt) return true;
+      const hero = engine.heroes.find(h => h.uid === cue.heroUid);
+      return !hero || hero.dead || hero.rage < 100;
+    }
+    if (cue.actionType === 'tower') {
+      if (engine.getBuiltTowerCount() >= engine.maxTowers) return true;
+      if (engine.towers.some(t => t.type === cue.towerType && t.level > 0)) return true;
+      return engine.soulfire < engine.getTowerCost(cue.towerType, 0);
+    }
+    return false;
+  }
+
+  function syncFirstMinuteCue() {
+    if (!firstMinuteCueEl) return;
+    const blocked = engine.state !== 'playing'
+      || surface.hasBattlePanel()
+      || surface.getCurrent() === surface.elements.intelBanner
+      || surface.getCurrent() === surface.elements.monsterCapsule
+      || Boolean(isDragging?.())
+      || (engine.telegraphs?.length > 0);
+
+    if (activeFirstMinuteCue) {
+      if (blocked || engine.time >= firstMinuteCueExpireAt || engine.time > 60
+        || isActiveCueConsumed(activeFirstMinuteCue)) {
+        hideFirstMinuteCue();
+      }
+      return;
+    }
+
+    if (firstMinuteCueShown || blocked) return;
+    const cue = evaluateFirstMinuteCue(engine, { alreadyShown: false, blocked });
+    if (!cue) return;
+    firstMinuteCueShown = true;
+    activeFirstMinuteCue = cue;
+    firstMinuteCueExpireAt = engine.time + 5.0;
+    firstMinuteCueEl.dataset.cueKind = cue.kind;
+    firstMinuteCueEl.textContent = `💡 ${cue.text}`;
+    firstMinuteCueEl.classList.remove('hidden');
+  }
+
+  function resetFirstMinuteCue() {
+    firstMinuteCueShown = false;
+    hideFirstMinuteCue();
+  }
 
   function showToast(msg) {
     if (!surface.isBattleActive() || surface.hasBattlePanel()
@@ -74,16 +144,29 @@ export function createTowerHudUI({
     if (!surface.isBattleActive()) return;
     const manualPause = surface.toggleManualPause();
     syncPauseButton();
+    if (onPauseChanged) {
+      onPauseChanged(manualPause);
+      return;
+    }
     if (manualPause) showToast('已暂停');
     else if (surface.getCurrent() === toastBanner && toastBanner.textContent === '已暂停') surface.set(null);
   };
 
-  btnSpeed.onclick = () => {
-    sfx.woodblock(600);
-    engine.speed = engine.speed === 1 ? 2 : 1;
+  function syncSpeedButton() {
     btnSpeed.textContent = `${engine.speed}x`;
     btnSpeed.classList.toggle('active', engine.speed === 2);
     btnSpeed.setAttribute('aria-pressed', String(engine.speed === 2));
+  }
+
+  btnSpeed.onclick = () => {
+    sfx.woodblock(600);
+    const nextSpeed = engine.speed === 1 ? 2 : 1;
+    if (isEntrustmentMode?.() && onDispatchCommand) {
+      onDispatchCommand({ type: 'SET_SPEED', payload: { speed: nextSpeed } });
+    } else {
+      engine.speed = nextSpeed;
+    }
+    syncSpeedButton();
   };
 
   function syncAutoUltButton() {
@@ -93,12 +176,20 @@ export function createTowerHudUI({
   }
 
   btnAutoUlt.onclick = () => {
-    engine.autoUlt = !engine.autoUlt;
+    const nextEnabled = !engine.autoUlt;
+    if (isEntrustmentMode?.() && onDispatchCommand) {
+      onDispatchCommand({ type: 'SET_AUTO_ULT', payload: { enabled: nextEnabled } });
+    } else {
+      engine.autoUlt = nextEnabled;
+    }
     syncAutoUltButton();
   };
 
   btnTalisman.onclick = () => {
-    if (engine.castTalisman()) sfx.ultCast();
+    const ok = isEntrustmentMode?.() && onDispatchCommand
+      ? onDispatchCommand({ type: 'CAST_TALISMAN' })
+      : engine.castTalisman();
+    if (ok) sfx.ultCast();
     syncHud();
   };
 
@@ -137,7 +228,11 @@ export function createTowerHudUI({
       const type = previewTowerType;
       if (engine.getBuiltTowerCount() >= engine.maxTowers || engine.soulfire < engine.getTowerCost(type, 0)) return;
       surface.set(null);
-      engine.buildOrUpgradeTower(tower.id, type);
+      if (isEntrustmentMode?.() && onDispatchCommand) {
+        onDispatchCommand({ type: 'BUILD_TOWER', payload: { slotId: tower.id, typeId: type } });
+      } else {
+        engine.buildOrUpgradeTower(tower.id, type);
+      }
     }
     for (const card of cards) {
       card.onclick = () => {
@@ -166,6 +261,7 @@ export function createTowerHudUI({
     const { type, level } = tower;
     const cfg = TOWER_CONFIGS[type];
     const maxed = level >= cfg.costs.length;
+    const upgradeHint = maxed ? '' : getTowerUpgradeHint(type, level);
     const cost = maxed ? 0 : engine.getTowerCost(type, level);
     const canUpgrade = engine.soulfire >= cost;
     const deficit = Math.max(0, cost - engine.soulfire);
@@ -185,13 +281,18 @@ export function createTowerHudUI({
           ${canUpgrade ? '升级' : `魂火不足 (差${deficit})`}<span>${FLAME_ICON}${cost}</span>
         </button>`}
       </div>
+      ${upgradeHint ? `<p class="tower-upgrade-hint" data-upgrade-hint="${type}-lv${level + 1}">${upgradeHint}</p>` : ''}
     `;
     const upgrade = towerMenuBody.querySelector('#btn-do-upgrade');
     if (upgrade) {
       upgrade.onclick = () => {
         if (activeTowerSlotId !== tower.id || engine.soulfire < engine.getTowerCost(type, tower.level)) return;
         surface.set(null);
-        engine.buildOrUpgradeTower(tower.id);
+        if (isEntrustmentMode?.() && onDispatchCommand) {
+          onDispatchCommand({ type: 'UPGRADE_TOWER', payload: { slotId: tower.id } });
+        } else {
+          engine.buildOrUpgradeTower(tower.id);
+        }
       };
     }
   }
@@ -251,7 +352,12 @@ export function createTowerHudUI({
           <span class="ult-seal" aria-hidden="true">敕</span>
         `;
         button.onclick = () => {
-          if (engine.state === 'playing' && engine.castHeroUlt(h)) {
+          const castOk = engine.state === 'playing' && (
+            isEntrustmentMode?.() && onDispatchCommand
+              ? onDispatchCommand({ type: 'CAST_ULT', payload: { heroUid: h.uid } })
+              : engine.castHeroUlt(h)
+          );
+          if (castOk) {
             sfx.ultCast();
             syncUltSlots();
           } else {
@@ -344,6 +450,7 @@ export function createTowerHudUI({
     }
 
     syncUltSlots();
+    syncFirstMinuteCue();
 
     // 镇魂符按钮
     const tCfg = TALISMAN_CONFIGS[engine.talismanId];
@@ -358,6 +465,12 @@ export function createTowerHudUI({
     syncHud,
     syncPauseButton,
     syncAutoUltButton,
+    resetFirstMinuteCue,
+    getFirstMinuteCueState: () => ({
+      shown: firstMinuteCueShown,
+      active: Boolean(activeFirstMinuteCue),
+      cue: activeFirstMinuteCue ? { ...activeFirstMinuteCue } : null,
+    }),
     resetSpeedButton() {
       btnSpeed.textContent = '1x';
       btnSpeed.classList.remove('active');

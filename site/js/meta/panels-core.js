@@ -1,3 +1,5 @@
+import { getEntrustmentForChapter, isEntrustmentUnlocked } from '../gameplay/entrustment/config.js';
+import { renderChapterEntrustmentEntry } from './entrustment-ui.js';
 import { FACTIONS, HERO_CONFIGS, TALISMAN_CONFIGS } from '../data/config.js';
 import { META_CONSTANTS, computeHeroStats } from '../gameplay/meta/store.js';
 import {
@@ -7,7 +9,7 @@ import {
 
 const { squadLimit } = META_CONSTANTS;
 
-export function battlePanel(state, store, chapters) {
+export function battlePanel(state, store, chapters, entrustmentStore) {
   const curIdx = Math.max(0, chapters.findIndex(c => c.id === state.selectedChapterId));
   const chapter = chapters[curIdx] ?? chapters[0];
   const prevChapter = chapters[curIdx - 1] ?? null;
@@ -88,6 +90,7 @@ export function battlePanel(state, store, chapters) {
       </button>
     </div>
 
+    ${chapter?.id === 'ch1' && isEntrustmentUnlocked(state, getEntrustmentForChapter(chapter.id)) ? renderChapterEntrustmentEntry(getEntrustmentForChapter(chapter.id), entrustmentStore?.getChallengeRecord(getEntrustmentForChapter(chapter.id).challengeId, getEntrustmentForChapter(chapter.id).contentVersion)) : ''}
     ${chapter ? button('startBattle', '点香起坛 · 开始镇煞', { id: chapter.id, primary: true, extraClass: 'meta-start-cta' }) : ''}
   `;
 }
