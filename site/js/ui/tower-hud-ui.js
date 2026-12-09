@@ -60,6 +60,24 @@ export function createTowerHudUI({
   const towerMenuClose = document.getElementById('tower-menu-close');
 
   const ultSlots = new Map();
+  let synergySignature = null;
+  let artifactSignature = null;
+  let synergyNodes = [];
+  let artifactNodes = [];
+  const isStripIntact = (container, nodes) => {
+    if (container.childElementCount !== nodes.length) return false;
+    for (let i = 0; i < nodes.length; i++) {
+      if (nodes[i].parentNode !== container) return false;
+    }
+    return true;
+  };
+  const setText = (el, value) => {
+    const next = String(value);
+    if (el.textContent !== next) el.textContent = next;
+  };
+  const setStyle = (el, property, value) => {
+    if (el.style[property] !== value) el.style[property] = value;
+  };
   let activeTowerSlotId = null;
   let previewTowerType = null;
   let firstMinuteCueShown = false;
@@ -383,7 +401,7 @@ export function createTowerHudUI({
         button.title = label;
         button.setAttribute('aria-label', label);
       }
-      rage.style.height = `${Math.min(100, h.rage)}%`;
+      setStyle(rage, 'height', `${Math.min(100, h.rage)}%`);
       const rank = h.dead ? `${Math.ceil(h.reviveTimer)}s` : `${'★'.repeat(h.tier)}${skillCount > 0 ? `·${skillCount}` : ''}`;
       if (tier.textContent !== rank) tier.textContent = rank;
     }
@@ -392,21 +410,21 @@ export function createTowerHudUI({
   function syncHud() {
     const totalWaves = engine.waves?.length || 10;
     const thresholds = engine.expThresholds || EXP_THRESHOLDS;
-    waveText.textContent = `第 ${engine.waveIndex + 1} / ${totalWaves} 波`;
-    soulfireText.textContent = engine.soulfire;
+    setText(waveText, `第 ${engine.waveIndex + 1} / ${totalWaves} 波`);
+    setText(soulfireText, engine.soulfire);
     const need = thresholds[Math.min(engine.level - 1, thresholds.length - 1)];
-    levelText.textContent = `引魂 Lv.${engine.level}`;
-    expText.textContent = `${Math.floor(engine.exp)} / ${need}`;
-    expBarFill.style.width = `${Math.min(100, (engine.exp / need) * 100)}%`;
+    setText(levelText, `引魂 Lv.${engine.level}`);
+    setText(expText, `${Math.floor(engine.exp)} / ${need}`);
+    setStyle(expBarFill, 'width', `${Math.min(100, (engine.exp / need) * 100)}%`);
 
     const shieldVal = Math.max(0, Math.round(engine.wallShield || 0));
-    wallHpText.textContent = shieldVal > 0
+    setText(wallHpText, shieldVal > 0
       ? `${engine.wallHp} / ${engine.wallMaxHp}  🛡+${shieldVal}`
-      : `${engine.wallHp} / ${engine.wallMaxHp}`;
+      : `${engine.wallHp} / ${engine.wallMaxHp}`);
     const wallRatio = Math.max(0, engine.wallHp / Math.max(1, engine.wallMaxHp));
-    wallBarFill.style.width = `${wallRatio * 100}%`;
+    setStyle(wallBarFill, 'width', `${wallRatio * 100}%`);
     const shieldRatio = Math.min(1, shieldVal / Math.max(1, engine.wallMaxHp));
-    if (wallShieldFill) wallShieldFill.style.width = `${shieldRatio * 100}%`;
+    if (wallShieldFill) setStyle(wallShieldFill, 'width', `${shieldRatio * 100}%`);
     const track = wallBarFill.parentElement;
     track?.classList.toggle('danger', wallRatio > 0 && wallRatio <= 0.35 && shieldVal === 0);
     track?.classList.toggle('shielded', shieldVal > 0);
@@ -417,36 +435,50 @@ export function createTowerHudUI({
     }
     // 羁绊条
     const syn = engine.getSynergies();
-    synergyStrip.innerHTML = '';
-    for (const [k, count] of Object.entries(syn)) {
-      if (count <= 0) continue;
-      const f = FACTIONS[k];
-      const span = document.createElement('span');
-      span.className = `chip ${count >= 2 ? 'active' : ''}`;
-      span.textContent = `${f.name} ${count}`;
-      span.title = count >= 3 ? f.desc3 : f.desc2;
-      synergyStrip.appendChild(span);
+    const entries = Object.entries(syn).filter(([, count]) => count > 0);
+    const nextSynergySignature = entries.length ? JSON.stringify(entries) : '';
+    if (nextSynergySignature !== synergySignature || !isStripIntact(synergyStrip, synergyNodes)) {
+      synergyStrip.innerHTML = '';
+      synergyNodes = [];
+      for (const [k, count] of entries) {
+        const f = FACTIONS[k];
+        const span = document.createElement('span');
+        span.className = `chip ${count >= 2 ? 'active' : ''}`;
+        span.textContent = `${f.name} ${count}`;
+        span.title = count >= 3 ? f.desc3 : f.desc2;
+        synergyStrip.appendChild(span);
+        synergyNodes.push(span);
+      }
+      synergySignature = nextSynergySignature;
     }
 
     // 法宝与禁忌标签
-    artifactStrip.innerHTML = '';
-    for (const aid of engine.artifacts) {
-      const a = ARTIFACT_CARDS.find(x => x.id === aid);
-      if (!a) continue;
-      const span = document.createElement('span');
-      span.className = 'chip active';
-      span.textContent = `✦${a.name.slice(0, 4)}`;
-      span.title = a.desc;
-      artifactStrip.appendChild(span);
-    }
-    for (const tid of engine.taboos) {
-      const t = TABOO_CARDS.find(x => x.id === tid);
-      if (!t) continue;
-      const span = document.createElement('span');
-      span.className = 'chip taboo';
-      span.textContent = `🩸${t.name}`;
-      span.title = `${t.pro} / ${t.con}`;
-      artifactStrip.appendChild(span);
+    const nextArtifactSignature = engine.artifacts.length || engine.taboos.length
+      ? JSON.stringify([engine.artifacts, engine.taboos]) : '';
+    if (nextArtifactSignature !== artifactSignature || !isStripIntact(artifactStrip, artifactNodes)) {
+      artifactStrip.innerHTML = '';
+      artifactNodes = [];
+      for (const aid of engine.artifacts) {
+        const a = ARTIFACT_CARDS.find(x => x.id === aid);
+        if (!a) continue;
+        const span = document.createElement('span');
+        span.className = 'chip active';
+        span.textContent = `✦${a.name.slice(0, 4)}`;
+        span.title = a.desc;
+        artifactStrip.appendChild(span);
+        artifactNodes.push(span);
+      }
+      for (const tid of engine.taboos) {
+        const t = TABOO_CARDS.find(x => x.id === tid);
+        if (!t) continue;
+        const span = document.createElement('span');
+        span.className = 'chip taboo';
+        span.textContent = `🩸${t.name}`;
+        span.title = `${t.pro} / ${t.con}`;
+        artifactStrip.appendChild(span);
+        artifactNodes.push(span);
+      }
+      artifactSignature = nextArtifactSignature;
     }
 
     syncUltSlots();
@@ -454,9 +486,10 @@ export function createTowerHudUI({
 
     // 镇魂符按钮
     const tCfg = TALISMAN_CONFIGS[engine.talismanId];
-    talismanNameEl.textContent = engine.talismanCd > 0 ? `${Math.ceil(engine.talismanCd)}s` : tCfg.short;
-    talismanCountEl.textContent = `×${engine.talismanCount}`;
-    btnTalisman.disabled = engine.talismanCount <= 0 || engine.talismanCd > 0 || engine.state !== 'playing';
+    setText(talismanNameEl, engine.talismanCd > 0 ? `${Math.ceil(engine.talismanCd)}s` : tCfg.short);
+    setText(talismanCountEl, `×${engine.talismanCount}`);
+    const talismanDisabled = engine.talismanCount <= 0 || engine.talismanCd > 0 || engine.state !== 'playing';
+    if (btnTalisman.disabled !== talismanDisabled) btnTalisman.disabled = talismanDisabled;
   }
 
   return {

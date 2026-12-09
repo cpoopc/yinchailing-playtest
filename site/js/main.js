@@ -141,9 +141,6 @@ const surface = {
       next?.classList.remove('hidden');
       btnGuide.setAttribute('aria-expanded', String(next === surfaceEls.guideDrawer));
       btnStats.setAttribute('aria-expanded', String(next === surfaceEls.statsPopover));
-      if ((prev === surfaceEls.intelBanner || next === surfaceEls.intelBanner) && engine.state !== 'idle') {
-        renderBattle();
-      }
     }
     this.syncBattlePause();
   },
@@ -242,7 +239,11 @@ function launchBattle(chapterId, modifiers = metaStore.getBattleModifiers()) {
   sfx.cue('confirm');
   const ch = getChapter(chapterId || modifiers.chapterId || 'ch1');
   activeChapterId = ch.id;
-  renderer.preloadChapter(ch.id);
+  const captainId = modifiers.captainId || modalsUI.getSelectedCaptain();
+  const preloadSquad = Array.isArray(modifiers.squadIds) && modifiers.squadIds.length > 0
+    ? [...new Set([captainId, ...modifiers.squadIds].filter(Boolean))]
+    : null;
+  renderer.preloadChapter(ch.id, preloadSquad);
   gameShell.dataset.chapter = ch.id;
   music.setScene(ch.id);
   metaUI.hide();
@@ -281,7 +282,10 @@ function launchEntrustment(challengeId = 'ch1_boss_interrupt', overrides = {}) {
   sfx.cue('confirm');
   const ch = getChapter(challenge.chapterId);
   activeChapterId = ch.id;
-  renderer.preloadChapter(ch.id);
+  const preloadSquad = Array.isArray(mods.squadIds) && mods.squadIds.length > 0
+    ? [...new Set([mods.captainId, ...mods.squadIds].filter(Boolean))]
+    : null;
+  renderer.preloadChapter(ch.id, preloadSquad);
   gameShell.dataset.chapter = ch.id;
   music.setScene(ch.id);
   metaUI.hide();

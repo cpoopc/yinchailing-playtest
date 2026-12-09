@@ -148,6 +148,110 @@ function drawMonsterControlEffects(ctx, m, mx, my, r, size, t) {
   }
 }
 
+const MAX_FILTER_CACHE_BYTES = 16 * 1024 * 1024;
+const spriteIds = new WeakMap();
+const filterCache = new Map();
+let nextSpriteId = 0;
+let filterCacheBytes = 0;
+let deferredReleaseBytes = 0;
+let renderPassSeq = 0;
+let lastChapterId;
+let currentPassDeferredRelease = [];
+let prevPassDeferredRelease = [];
+
+function releaseFilterCanvas(canvas) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function flushDeferredRelease(queue) {
+  for (const item of queue) {
+    releaseFilterCanvas(item.canvas);
+    deferredReleaseBytes -= item.bytes;
+  }
+}
+
+function evictFilterCacheEntry(entry) {
+  filterCache.delete(entry.key);
+  filterCacheBytes -= entry.bytes;
+  if (entry.lastPass === renderPassSeq) {
+    // Keep live backing counted in the global budget until released on a later pass.
+    currentPassDeferredRelease.push({ canvas: entry.canvas, bytes: entry.bytes });
+    deferredReleaseBytes += entry.bytes;
+  } else {
+    releaseFilterCanvas(entry.canvas);
+  }
+}
+
+function beginMonsterRenderPass(chapterId) {
+  renderPassSeq++;
+  flushDeferredRelease(prevPassDeferredRelease);
+  prevPassDeferredRelease = currentPassDeferredRelease;
+  currentPassDeferredRelease = [];
+
+  if (chapterId && lastChapterId && chapterId !== lastChapterId) {
+    for (const entry of [...filterCache.values()]) evictFilterCacheEntry(entry);
+  }
+  if (chapterId) lastChapterId = chapterId;
+}
+
+function resolveHitFlashVariant(flashAlpha) {
+  if (flashAlpha >= 0.58) return ['flash_4', 'brightness(2.04)'];
+  if (flashAlpha >= 0.39) return ['flash_3', 'brightness(1.75)'];
+  if (flashAlpha >= 0.24) return ['flash_2', 'brightness(1.48)'];
+  return ['flash_1', 'brightness(1.24)'];
+}
+
+function getFilteredSpriteVariant(sprite, variantKey, filterValue) {
+  const width = sprite.naturalWidth || sprite.width;
+  const height = sprite.naturalHeight || sprite.height;
+  if (!width || !height) return sprite;
+  const bytes = width * height * 4;
+  if (bytes > MAX_FILTER_CACHE_BYTES) return null;
+
+  let spriteId = spriteIds.get(sprite);
+  if (spriteId === undefined) {
+    spriteId = ++nextSpriteId;
+    spriteIds.set(sprite, spriteId);
+  }
+  const key = `${spriteId}:${variantKey}`;
+  const cached = filterCache.get(key);
+  if (cached) {
+    cached.lastPass = renderPassSeq;
+    filterCache.delete(key);
+    filterCache.set(key, cached);
+    return cached.canvas;
+  }
+
+  // Evict only entries from earlier passes so canvases drawn earlier in this pass stay intact.
+  if (filterCacheBytes + deferredReleaseBytes + bytes > MAX_FILTER_CACHE_BYTES) {
+    for (const entry of [...filterCache.values()]) {
+      if (filterCacheBytes + deferredReleaseBytes + bytes <= MAX_FILTER_CACHE_BYTES) break;
+      if (entry.lastPass < renderPassSeq) evictFilterCacheEntry(entry);
+    }
+  }
+  // If all remaining live backing is pinned to the current/deferred pass, decline admission safely.
+  if (filterCacheBytes + deferredReleaseBytes + bytes > MAX_FILTER_CACHE_BYTES) {
+    return null;
+  }
+
+  const canvas = globalThis.document?.createElement?.('canvas');
+  if (!canvas) return null;
+  const offCtx = canvas.getContext?.('2d');
+  if (!offCtx || !('filter' in offCtx)) {
+    releaseFilterCanvas(canvas);
+    return null;
+  }
+
+  canvas.width = width;
+  canvas.height = height;
+  offCtx.filter = filterValue;
+  offCtx.drawImage(sprite, 0, 0);
+  filterCache.set(key, { key, canvas, bytes, lastPass: renderPassSeq });
+  filterCacheBytes += bytes;
+  return canvas;
+}
+
 export const entityMethods = {
   drawHeroSlots(ctx, engine, dragState) {
     const dragHero = dragState ? engine.heroes.find(h => h.uid === dragState.heroUid) : null;
@@ -452,10 +556,12 @@ export const entityMethods = {
   },
 
   drawMonsters(ctx, engine, t, inspectedMonsterId) {
+    beginMonsterRenderPass(engine?.chapterId);
     // 按 Y 排序保证前后遮挡自然
     const sorted = [...engine.monsters].sort((a, b) => a.y - b.y);
+    if (sorted.length === 0) return;
+    ctx.save();
     for (const m of sorted) {
-      ctx.save();
       const tr = computeMonsterTransform(m, t);
       const mx = m.x + tr.dx;
       const my = m.y + tr.dy;
@@ -463,7 +569,7 @@ export const entityMethods = {
       const sprite = this.getSprite(`monster_${m.type}`);
       const size = m.cfg.isBoss ? 124 : m.cfg.isElite ? 68 : r * 3.1;
 
-      // 脚底阴影
+      // Draw each shadow in Y order so it still darkens any body or shadow behind it.
       const shScale = Math.max(0.65, 1 - Math.max(0, -tr.dy) * 0.03);
       const shRx = (m.cfg.isBoss ? r * 1.35 : r * 0.9) * shScale;
       const shRy = (m.cfg.isBoss ? r * 0.52 : r * 0.35) * shScale;
@@ -505,10 +611,25 @@ export const entityMethods = {
       ctx.rotate(tr.rotation);
       ctx.scale(positive(tr.scaleX), positive(tr.scaleY));
       if (sprite) {
-        if (m.stunTimer > 0) ctx.filter = 'hue-rotate(180deg) brightness(1.15)';
-        else if (tr.flashAlpha > 0.12) ctx.filter = `brightness(${(1 + tr.flashAlpha * 1.45).toFixed(2)})`;
-        ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
-        ctx.filter = 'none';
+        let body = sprite;
+        let fallbackFilter = null;
+        if (m.stunTimer > 0) {
+          const filterValue = 'hue-rotate(180deg) brightness(1.15)';
+          body = getFilteredSpriteVariant(sprite, 'stun', filterValue);
+          if (!body) {
+            body = sprite;
+            fallbackFilter = filterValue;
+          }
+        } else if (tr.flashAlpha > 0.12) {
+          const [variantKey, filterValue] = resolveHitFlashVariant(tr.flashAlpha);
+          body = getFilteredSpriteVariant(sprite, variantKey, filterValue);
+          if (!body) {
+            body = sprite;
+            fallbackFilter = filterValue;
+          }
+        }
+        if (fallbackFilter && 'filter' in ctx) ctx.filter = fallbackFilter;
+        ctx.drawImage(body, -size / 2, -size / 2, size, size);
       } else {
         ctx.fillStyle = tr.flashAlpha > 0.25 ? '#fff3d6' : m.cfg.color;
         ctx.beginPath();
@@ -618,8 +739,7 @@ export const entityMethods = {
         ctx.strokeText(st, mx, m.y + r + 11);
         ctx.fillText(st, mx, m.y + r + 11);
       }
-
-      ctx.restore();
     }
+    ctx.restore();
   },
 };

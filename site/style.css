@@ -752,40 +752,50 @@ html, body {
 .battle-tip .mini-close { pointer-events: auto; }
 .battle-tip.fading { opacity: 0; transition: opacity 250ms ease; }
 .battle-tip.fading button { pointer-events: none; }
-/* 顶部 HUD 下方独立停靠的情报/环境状态栏（不侵入主战场 Canvas） */
+/* 情报栏悬浮于战场顶部，不影响战场布局。 */
 .intel-banner {
-  position: relative;
-  top: auto;
-  left: auto;
-  right: auto;
-  flex: none;
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  right: 6px;
+  bottom: auto;
+  z-index: var(--z-battle-hud);
+  width: auto;
+  max-height: 44px;
+  overflow: hidden;
   box-sizing: border-box;
-  width: 100%;
-  padding: 4px 8px;
-  gap: 6px;
-  border-radius: 0;
-  border-top: none;
-  border-left: none;
-  border-right: none;
-  box-shadow:
-    inset 3px 0 0 var(--tone, var(--gold)),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
-    0 3px 10px rgba(0, 0, 0, 0.55);
-  pointer-events: auto;
+  padding: 3px 6px;
+  gap: 5px;
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--gold)) 16%, transparent), transparent 48%),
+    var(--paper-fibers),
+    linear-gradient(155deg, rgba(24, 27, 34, 0.88) 0%, rgba(12, 14, 19, 0.84) 75%);
 }
 .intel-banner .battle-tip-image {
-  width: 22px;
-  height: 24px;
+  width: 20px;
+  height: 22px;
+}
+.intel-banner .battle-tip-copy {
+  min-width: 0;
+  overflow: hidden;
 }
 .intel-banner .battle-tip-heading {
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.15;
 }
 .intel-banner .battle-tip-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   margin-top: 1px;
-  font-size: 10px;
-  line-height: 1.26;
+  font-size: 9.5px;
+  line-height: 1.18;
 }
+.intel-banner .battle-tip-link,
+.intel-banner .mini-close { flex: none; pointer-events: auto; }
 #monster-hp { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; font-family: system-ui, sans-serif; }
 
 /* ========== 煞录：黑漆描金官署卷宗 ========== */
@@ -2394,8 +2404,22 @@ button:focus-visible {
 }
 
 @media (max-width: 350px) {
-  .hud-row { gap: 3px; }
-  .hud-right-btns { gap: 2px; }
+  .intel-banner { top: 3px; left: 4px; right: 4px; max-height: 38px; padding: 2px 5px; gap: 4px; }
+  .intel-banner .battle-tip-image { width: 18px; height: 19px; }
+  .intel-banner .battle-tip-heading { font-size: 10.5px; line-height: 1.12; }
+  .intel-banner .battle-tip-summary { font-size: 9px; line-height: 1.14; }
+  .intel-banner .battle-tip-link { min-height: 22px; padding: 1px 5px; font-size: 10px; }
+  .intel-banner .mini-close { min-width: 24px; min-height: 22px; }
+  #top-hud { padding-inline: 5px; }
+  .hud-row { grid-template-columns: minmax(max-content, 1fr) minmax(66px, 88px) minmax(max-content, 1fr); gap: 3px; }
+  .hud-left-btns, .hud-right-btns { gap: 2px; }
+  .hud-btn { min-width: 29px; padding: 2px 3px; }
+  #btn-pause { min-width: 34px; }
+  #btn-speed { min-width: 31px; }
+  .soulfire-badge { padding: 2px 5px 2px 4px; font-size: 11px; }
+  .wave-badge { padding: 2px 4px; }
+  .wave-label { font-size: 9.5px; letter-spacing: 0.06em; }
+  #wave-text { font-size: 10.5px; }
   .tower-opt-name { font-size: 10px; }
   .tower-option .tower-thumb { width: 17px; }
 }

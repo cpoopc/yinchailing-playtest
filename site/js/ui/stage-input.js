@@ -16,9 +16,32 @@ export function createStageInput({
   let dragState = null;
 
   // ---------- Canvas 自适应 ----------
+  let sizeDirty = true;
+  let cachedSize = null;
+  const invalidateSize = () => { sizeDirty = true; };
+  const hasResizeObserver = typeof ResizeObserver === 'function';
+  if (hasResizeObserver) new ResizeObserver(invalidateSize).observe(stageWrap);
+  if (typeof MutationObserver === 'function') {
+    const observer = new MutationObserver(invalidateSize);
+    for (let el = stageWrap; el && el.nodeType === 1; el = el.parentElement) {
+      observer.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+  }
+  for (const event of ['transitionrun', 'transitionend', 'animationstart', 'animationend']) {
+    stageWrap.addEventListener?.(event, invalidateSize, { passive: true });
+  }
+  window.visualViewport?.addEventListener?.('resize', invalidateSize);
+  window.addEventListener('orientationchange', invalidateSize);
+  if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', invalidateSize);
   function syncCanvasSize() {
-    const rect = stageWrap.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
+    if (hasResizeObserver && !sizeDirty && cachedSize && dpr === cachedSize.dpr
+      && cachedSize.width > 0 && cachedSize.height > 0
+      && canvas.width === cachedSize.nextW && canvas.height === cachedSize.nextH) {
+      ctx.setTransform(dpr * cachedSize.scaleX, 0, 0, dpr * cachedSize.scaleY, 0, 0);
+      return;
+    }
+    const rect = stageWrap.getBoundingClientRect();
     const nextW = Math.max(1, Math.round(rect.width * dpr));
     const nextH = Math.max(1, Math.round(rect.height * dpr));
     if (canvas.width !== nextW || canvas.height !== nextH) {
@@ -26,9 +49,11 @@ export function createStageInput({
       canvas.height = nextH;
     }
     const { scaleX, scaleY } = getWorldScale(rect);
+    cachedSize = { width: rect.width, height: rect.height, dpr, scaleX, scaleY, nextW, nextH };
+    sizeDirty = false;
     ctx.setTransform(dpr * scaleX, 0, 0, dpr * scaleY, 0, 0);
   }
-  window.addEventListener('resize', syncCanvasSize);
+  window.addEventListener('resize', () => { invalidateSize(); syncCanvasSize(); });
   syncCanvasSize();
 
   function getPointerPosition(e) {

@@ -22,10 +22,10 @@ export class BattleRenderer {
   constructor({ lazy = false } = {}) {
     this.lazy = Boolean(lazy);
     this.allMonsters = getAllMonsterConfigs();
-    this.bgImgs = {};
+    this.bgImgs = Object.create(null);
     this.bgReady = false;
     this.bgImg = null;
-    this.sprites = {};
+    this.sprites = Object.create(null);
 
     if (!this.lazy) {
       for (const ch of CHAPTERS) this.ensureBackdrop(ch.id);
@@ -88,7 +88,8 @@ export class BattleRenderer {
     }
     if (key.startsWith('monster_')) {
       const id = key.slice(8);
-      return getAssetPath('monsters', id) || this.allMonsters[id]?.sprite || `./assets/sprites/${key}.png`;
+      const monster = Object.prototype.hasOwnProperty.call(this.allMonsters, id) ? this.allMonsters[id] : null;
+      return getAssetPath('monsters', id) || monster?.sprite || `./assets/sprites/${key}.png`;
     }
     return `./assets/sprites/${key}.png`;
   }
@@ -114,15 +115,19 @@ export class BattleRenderer {
     }
   }
 
-  preloadChapter(chapterId = 'ch1') {
+  preloadChapter(chapterId = 'ch1', squadIds = null) {
     this.ensureBackdrop(chapterId);
     const ch = CHAPTERS.find(item => item.id === chapterId) || CHAPTERS[0];
     const monsterIds = new Set();
     for (const wave of ch?.waves || []) {
       for (const sp of wave.spawns || []) monsterIds.add(sp.type);
     }
+    const scopedHeroes = Array.isArray(squadIds) && squadIds.length > 0
+      ? [...new Set(squadIds.filter(id => typeof id === 'string' && Object.prototype.hasOwnProperty.call(HERO_CONFIGS, id)))]
+      : [];
+    const heroIds = scopedHeroes.length > 0 ? scopedHeroes : Object.keys(HERO_CONFIGS);
     this.preloadSprites([
-      ...Object.keys(HERO_CONFIGS).map(id => `hero_${id}`),
+      ...heroIds.map(id => `hero_${id}`),
       ...Object.keys(TOWER_CONFIGS).map(id => `tower_${id}`),
       ...[...monsterIds].map(id => `monster_${id}`),
     ]);
